@@ -448,3 +448,15 @@ details.item[open] { gap: var(--s3); }
 .tabla-nb td { padding: 4px 4px; } .tabla-nb td:first-child { min-width: 0; width: 28px; } .tabla-nb td:nth-child(2) { min-width: 180px; }
 .tabla-nb input { min-height: 34px; padding: 4px 6px; font-size: 13px; }
 .tabla-nb tr.fila-error td { background: var(--error-velo); }
+/* Reportes a la medida */
+.rep-grupos { display: grid; gap: var(--s2); max-height: 560px; overflow-y: auto; }
+.rep-grupo { border: 1px solid var(--linea); border-radius: var(--radio-sm); padding: var(--s2) var(--s3); }
+.rep-grupo summary { cursor: pointer; padding: 4px 0; }
+.rep-grupo .check { display: flex; padding: 3px 0; font-weight: 400; font-size: 14px; }
+.rep-grupo .check input { width: 18px; min-height: 18px; }
+.rep-todas { gap: var(--s3); font-size: 13px; margin: 2px 0 4px; }
+.enlace { background: none; border: 0; padding: 0; color: var(--austral); cursor: pointer; font: inherit; text-decoration: underline; }
+.rep-orden { display: flex; flex-wrap: wrap; gap: 6px; }
+.rep-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--fondo); border: 1px solid var(--linea); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 13px; }
+.rep-chip button { background: none; border: 0; cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 4px; color: var(--tinta-2); min-height: 0; }
+#rp-tabla td, #rp-tabla th { white-space: nowrap; font-size: 13px; }
