@@ -6,7 +6,7 @@
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-11-26.5';
+var VERSION = '2026-12-07.1';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Perfil', 'Ari', 'Servicio'];
 
@@ -63,6 +63,7 @@ var HOJAS = {
   SALARIOS_MES: ['clave', 'mes', 'salario', 'fuente', 'actualizado'],
   ARI_PERIODOS: ['id', 'anio', 'ut', 'hasta', 'estado', 'creada', 'por'],
   ARI_SOLICITUDES: ['id', 'periodo', 'clave', 'tipo', 'mes', 'motivo', 'estado', 'solicitada', 'entregada', 'datos', 'resultado'],
+  REPORTES: ['id', 'nombre', 'columnas', 'filtros', 'por', 'actualizada', 'estado'],
   EMPRESAS_IVSS: ['razonSocial', 'numeroIvss', 'direccion', 'representante', 'ciRepresentante', 'telefono', 'correo', 'rif', 'firmante', 'cargoFirmante', 'ciFirmante', 'lugar', 'empresaCac'],
   OTRAS_ASIG: ['clave', 'periodo', 'monto', 'fuente', 'actualizado'],
   LOG: ['cuando', 'accion', 'actor', 'detalle'],
@@ -174,6 +175,10 @@ var RUTAS_RRHH = {
   panelAri: function (repo, ctx, d) { return Servicio.panelAri(repo, ctx, d.token, d.periodo); },
   recordarAri: function (repo, ctx, d) { return Servicio.recordarAri(repo, ctx, d.token, d.periodo); },
   cerrarAri: function (repo, ctx, d) { return Servicio.cerrarAri(repo, ctx, d.token, d.periodo); },
+  datosReporte: function (repo, ctx, d) { return Servicio.datosReporte(repo, ctx, d.token, { inactivos: !!d.inactivos }); },
+  listarPlantillasReporte: function (repo, ctx, d) { return Servicio.listarPlantillasReporte(repo, ctx, d.token); },
+  guardarPlantillaReporte: function (repo, ctx, d) { return Servicio.guardarPlantillaReporte(repo, ctx, d.token, d.plantilla); },
+  eliminarPlantillaReporte: function (repo, ctx, d) { return Servicio.eliminarPlantillaReporte(repo, ctx, d.token, d.id); },
   empresasIvss: function (repo, ctx, d) { return Servicio.empresasIvss(repo, ctx, d.token); },
   guardarEmpresasIvss: function (repo, ctx, d) { return Servicio.guardarEmpresasIvss(repo, ctx, d.token, d.empresas); },
   historialSalarios: function (repo, ctx, d) { return Servicio.historialSalarios(repo, ctx, d.token, d.clave, d.hasta); },
@@ -246,7 +251,7 @@ var LECTURAS = {
   varias: 1, login: 1, loginAdmin: 1, estadoDeCuenta: 1, datosAnticipo: 1, listarAperturas: 1,
   estadoAporte: 1, prepararAporte: 1, archivoAporte: 1, candidatosCancelacion: 1, listarCancelaciones: 1, misConstancias: 1, verificarConstancia: 1, datosVacaciones: 1, equipoVacaciones: 1,
   bandejaAnticipos: 1, bandejaVacaciones: 1, listarEmpleados: 1, listarConstancias: 1, listarUsuariosJefes: 1, saldoVacacionesEmpleado: 1,
-  misNotificaciones: 1, historialSalarios: 1, empresasIvss: 1, omegaNuevosBeneficiarios: 1, miAri: 1, listarAri: 1, panelAri: 1, miCelebracion: 1, celebracionesDelMes: 1, miPerfil: 1, listarCampanasDatos: 1, panelCampanaDatos: 1, datosPersonal: 1, misRecibos: 1, panelSaldosVacaciones: 1, listarPlanificacionesVac: 1, panelPlanificacionVac: 1, listarNominasEspeciales: 1, datosCruceNomina: 1, quincenaListar: 1, quincenaVer: 1, previaDetalle: 1, vacacionesQuincena: 1, omegaInicio: 1, omegaTarjetas: 1, omegaQuincena: 1, omegaLote: 1, omegaBeneficios: 1, miPlanificacion: 1, equipoPlanificacion: 1, asignarRecibos: 1, listarLotes: 1, detalleLote: 1, verReciboRRHH: 1,
+  misNotificaciones: 1, datosReporte: 1, listarPlantillasReporte: 1, historialSalarios: 1, empresasIvss: 1, omegaNuevosBeneficiarios: 1, miAri: 1, listarAri: 1, panelAri: 1, miCelebracion: 1, celebracionesDelMes: 1, miPerfil: 1, listarCampanasDatos: 1, panelCampanaDatos: 1, datosPersonal: 1, misRecibos: 1, panelSaldosVacaciones: 1, listarPlanificacionesVac: 1, panelPlanificacionVac: 1, listarNominasEspeciales: 1, datosCruceNomina: 1, quincenaListar: 1, quincenaVer: 1, previaDetalle: 1, vacacionesQuincena: 1, omegaInicio: 1, omegaTarjetas: 1, omegaQuincena: 1, omegaLote: 1, omegaBeneficios: 1, miPlanificacion: 1, equipoPlanificacion: 1, asignarRecibos: 1, listarLotes: 1, detalleLote: 1, verReciboRRHH: 1,
   // Guarda los PDF en Drive (lento) sin hacer esperar a los demás; solo bloquea un instante al anotar las filas.
   subirRecibos: 1,
 };
@@ -840,6 +845,16 @@ function crearRepo_() {
         function (x) { return x.id; }, function (f) { return texto_(f.id); });
     },
     nuevoIdAri: function () { return 'AR-' + Utilities.getUuid().slice(0, 8).toUpperCase(); },
+    plantillasReporte: function () {
+      asegurarHoja_('REPORTES');
+      return leer_('REPORTES').filter(function (f) { return texto_(f.id); }).map(function (f) {
+        return { id: texto_(f.id), nombre: texto_(f.nombre), columnas: jsonSeguro_(f.columnas, []), filtros: jsonSeguro_(f.filtros, {}), por: texto_(f.por), actualizada: Number(f.actualizada) || 0, estado: texto_(f.estado) || 'ACTIVA' };
+      });
+    },
+    guardarPlantillaReporte: function (pl) {
+      asegurarHoja_('REPORTES');
+      upsert_('REPORTES', [Object.assign({}, pl, { columnas: JSON.stringify(pl.columnas), filtros: JSON.stringify(pl.filtros) })], function (x) { return x.id; }, function (f) { return texto_(f.id); });
+    },
     empresasIvss: function () { asegurarHoja_('EMPRESAS_IVSS'); return leer_('EMPRESAS_IVSS').filter(function (f) { return texto_(f.razonSocial); }).map(function (f) { var o = {}; HOJAS.EMPRESAS_IVSS.forEach(function (c) { o[c] = texto_(f[c]); }); return o; }); },
     guardarEmpresasIvss: function (lista) {
       asegurarHoja_('EMPRESAS_IVSS');

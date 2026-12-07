@@ -112,6 +112,8 @@ function crearRepo(empleadosFilas) {
     ariSolicitudes: () => Object.values(st.ari || {}).map((x) => JSON.parse(JSON.stringify(x))),
     guardarAriSolicitudes: (l) => { st.ari = st.ari || {}; l.forEach((x) => { st.ari[x.id] = JSON.parse(JSON.stringify(x)); }); },
     nuevoIdAri: () => 'ARI' + (++st.seq),
+    plantillasReporte: () => (st.reportes || []).map((x) => JSON.parse(JSON.stringify(x))),
+    guardarPlantillaReporte: (pl) => { st.reportes = (st.reportes || []).filter((x) => x.id !== pl.id).concat([JSON.parse(JSON.stringify(pl))]); },
     empresasIvss: () => (st.empIvss || []).map((x) => ({ ...x })),
     guardarEmpresasIvss: (l) => { st.empIvss = l.map((x) => ({ ...x })); },
     salariosMes: () => (st.salarios || []).map((x) => ({ ...x })),

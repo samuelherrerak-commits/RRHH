@@ -609,7 +609,7 @@ async function vistaRRHH() {
   if (soloPruebas.includes(pestana)) pestana = 'vacaciones';
   app.innerHTML = `<div class="layout">
     <div class="pestanas" role="tablist" aria-orientation="vertical"><p class="lateral-titulo">Gestión Humana</p>
-      ${[['vacaciones', 'Vacaciones'], ['empleados', 'Empleados'], ['constancias', 'Constancias'], ['fideicomiso', 'Fideicomiso'], ['recibos', 'Recibos de pago'], ['omega', 'Quincena'], ['nominas', 'Nóminas especiales'], ['datos', 'Datos del personal'], ...(miCuenta ? [['micuenta', 'Mi cuenta']] : []), ...(miEquipo ? [['miequipo', 'Mi equipo']] : [])].filter(([k]) => !soloPruebas.includes(k)).map(([k, t]) =>
+      ${[['vacaciones', 'Vacaciones'], ['empleados', 'Empleados'], ['constancias', 'Constancias'], ['fideicomiso', 'Fideicomiso'], ['recibos', 'Recibos de pago'], ['omega', 'Quincena'], ['nominas', 'Nóminas especiales'], ['datos', 'Datos del personal'], ['reportes', 'Reportes'], ...(miCuenta ? [['micuenta', 'Mi cuenta']] : []), ...(miEquipo ? [['miequipo', 'Mi equipo']] : [])].filter(([k]) => !soloPruebas.includes(k)).map(([k, t]) =>
         `<button class="pestana" role="tab" data-p="${k}" aria-selected="${k === pestana}">${t}</button>`).join('')}
     </div>
     <div id="panel" class="contenido"></div></div>`;
@@ -620,6 +620,7 @@ async function vistaRRHH() {
   if (pestana === 'omega') return panelOmega(panel);
   if (pestana === 'nominas') return panelNominas(panel);
   if (pestana === 'datos') return panelDatosPersonal(panel);
+  if (pestana === 'reportes') return panelReportes(panel);
   if (pestana === 'empleados') return panelEmpleados(panel);
   if (pestana === 'constancias') return panelConstancias(panel);
   if (pestana === 'vacaciones') return panelVacaciones(panel);
@@ -3892,4 +3893,120 @@ async function vistaNuevosBeneficiarios(panel) {
       nuevosUI.datos = null; toast('Listo: quedaron marcados como registrados.'); vistaNuevosBeneficiarios(panel);
     }
   }));
+}
+
+/* ---------- Reportes a la medida: columnas a elección, filtros, Excel y plantillas ---------- */
+
+const repUI = { sel: ['cedula', 'nombre', 'empresa', 'departamento', 'puesto', 'fechaIngreso'], filtros: {}, plantilla: '', inactivos: false };
+
+async function panelReportes(panel) {
+  panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2>${esqueleto(2)}</section>`;
+  const [r, rp] = await Promise.all([obtener('datosReporte', repUI.inactivos ? { inactivos: true } : {}), obtener('listarPlantillasReporte')]);
+  if (!r.ok) { panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)}</div></section>`; return; }
+  const { columnas, filas } = r.data, plantillas = rp.ok ? rp.data : [];
+  const porId = Object.fromEntries(columnas.map((c) => [c.id, c]));
+  repUI.sel = repUI.sel.filter((id) => porId[id]);
+  const grupos = [...new Set(columnas.map((c) => c.grupo))];
+  const valores = (k) => [...new Set(filas.map((f) => f[k]).filter(Boolean))].sort();
+  const FILTROS = [['empresa', 'Empresa'], ['departamento', 'Departamento'], ['localidad', 'Localidad'], ['puesto', 'Cargo']];
+
+  panel.innerHTML = `<div class="dos-col izq-angosta"><div class="col">
+    <section class="tarjeta">
+      <h2>Plantillas</h2>
+      <p class="suave">Guarda las columnas y filtros que usas seguido para bajar el mismo reporte con un clic.</p>
+      ${plantillas.length ? `<label>Plantilla <select id="rp-pl"><option value="">Elige una plantilla</option>${plantillas.map((x) => `<option value="${esc(x.id)}" ${x.id === repUI.plantilla ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+      <div class="fila"><button class="btn btn-sec" id="rp-borrar" ${repUI.plantilla ? '' : 'disabled'}>Eliminar plantilla</button></div>` : '<p class="suave">Todavía no hay plantillas guardadas.</p>'}
+    </section>
+    <section class="tarjeta">
+      <h2>Columnas</h2>
+      <label>Buscar columna <input id="rp-q" placeholder="Ej.: talla, vacaciones, salario" autocomplete="off"></label>
+      <div id="rp-cols" class="rep-grupos">${grupos.map((g) => `<details class="rep-grupo" ${['Colaborador'].includes(g) ? 'open' : ''}><summary><b>${esc(g)}</b> <span class="suave" data-cuenta="${esc(g)}"></span></summary>
+        <div class="fila rep-todas"><button class="enlace" data-todas="${esc(g)}">Marcar todas</button><button class="enlace" data-ninguna="${esc(g)}">Ninguna</button></div>
+        ${columnas.filter((c) => c.grupo === g).map((c) => `<label class="check rep-col" data-texto="${esc((c.nombre + ' ' + g).toLowerCase())}"><input type="checkbox" value="${esc(c.id)}" ${repUI.sel.includes(c.id) ? 'checked' : ''}> ${esc(c.nombre)}</label>`).join('')}</details>`).join('')}</div>
+    </section>
+    </div><div class="col">
+    <section class="tarjeta">
+      <h2>Filtros</h2>
+      <div class="filtros">${FILTROS.map(([k, t]) => `<label>${t} <select data-filtro="${k}"><option value="">Todos</option>${valores(k).map((v) => `<option ${repUI.filtros[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`).join('')}</div>
+      <label class="check"><input type="checkbox" id="rp-inac" ${repUI.inactivos ? 'checked' : ''}> Incluir colaboradores inactivos</label>
+    </section>
+    <section class="tarjeta">
+      <div class="fila"><h2 class="grow">Vista previa</h2><span class="suave" id="rp-total"></span></div>
+      <p class="suave">Orden de las columnas (usa las flechas para moverlas):</p>
+      <div id="rp-orden" class="rep-orden"></div>
+      <div class="tabla-caja" id="rp-tabla"></div>
+      <div class="fila"><button class="btn" id="rp-excel">Descargar Excel</button><button class="btn btn-sec" id="rp-guardar">Guardar como plantilla</button></div>
+    </section></div></div>`;
+
+  const filtradas = () => filas.filter((f) => FILTROS.every(([k]) => !repUI.filtros[k] || f[k] === repUI.filtros[k]));
+  const celda = (c, v) => (v === '' || v == null ? '' : c.tipo === 'monto' ? bs(v) : esc(v));
+  function pintar() {
+    const lista = filtradas();
+    panel.querySelector('#rp-total').textContent = `${lista.length} colaborador${lista.length === 1 ? '' : 'es'} · ${repUI.sel.length} columna${repUI.sel.length === 1 ? '' : 's'}`;
+    panel.querySelector('#rp-orden').innerHTML = repUI.sel.map((id, i) => `<span class="rep-chip">${i ? `<button data-mover="${i}" data-dir="-1" aria-label="Mover a la izquierda">‹</button>` : ''}${esc(porId[id].nombre)}${i < repUI.sel.length - 1 ? `<button data-mover="${i}" data-dir="1" aria-label="Mover a la derecha">›</button>` : ''}<button data-quitar="${esc(id)}" aria-label="Quitar">×</button></span>`).join('') || '<span class="suave">Marca columnas a la izquierda.</span>';
+    const cols = repUI.sel.map((id) => porId[id]);
+    panel.querySelector('#rp-tabla').innerHTML = cols.length ? `<table><thead><tr>${cols.map((c) => `<th>${esc(c.nombre)}</th>`).join('')}</tr></thead><tbody>${lista.slice(0, 30).map((f) => `<tr>${cols.map((c) => `<td>${celda(c, f[c.id])}</td>`).join('')}</tr>`).join('')}</tbody></table>${lista.length > 30 ? `<p class="suave" style="padding:8px 12px">Se muestran 30 de ${lista.length}. El Excel lleva todos.</p>` : ''}` : '';
+    grupos.forEach((g) => { const n = columnas.filter((c) => c.grupo === g && repUI.sel.includes(c.id)).length; panel.querySelector(`[data-cuenta="${CSS.escape(g)}"]`).textContent = n ? `· ${n}` : ''; });
+    panel.querySelector('#rp-excel').disabled = !cols.length || !lista.length;
+  }
+  const marcar = (id, si) => { if (si && !repUI.sel.includes(id)) repUI.sel.push(id); if (!si) repUI.sel = repUI.sel.filter((x) => x !== id); };
+  panel.querySelector('#rp-cols').addEventListener('change', (e) => { if (e.target.type === 'checkbox') { marcar(e.target.value, e.target.checked); pintar(); } });
+  panel.querySelector('#rp-cols').addEventListener('click', (e) => {
+    const g = e.target.dataset.todas || e.target.dataset.ninguna; if (!g) return;
+    const si = !!e.target.dataset.todas;
+    columnas.filter((c) => c.grupo === g).forEach((c) => { marcar(c.id, si); panel.querySelector(`#rp-cols input[value="${CSS.escape(c.id)}"]`).checked = si; });
+    pintar();
+  });
+  panel.querySelector('#rp-q').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    panel.querySelectorAll('.rep-col').forEach((l) => { l.hidden = !!q && !l.dataset.texto.includes(q); });
+    panel.querySelectorAll('.rep-grupo').forEach((d) => { const vis = [...d.querySelectorAll('.rep-col')].some((l) => !l.hidden); d.hidden = !vis; if (q && vis) d.open = true; });
+  });
+  panel.querySelector('#rp-orden').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.quitar) { marcar(b.dataset.quitar, false); const cb = panel.querySelector(`#rp-cols input[value="${CSS.escape(b.dataset.quitar)}"]`); if (cb) cb.checked = false; }
+    else { const i = Number(b.dataset.mover), j = i + Number(b.dataset.dir); [repUI.sel[i], repUI.sel[j]] = [repUI.sel[j], repUI.sel[i]]; }
+    pintar();
+  });
+  panel.querySelectorAll('[data-filtro]').forEach((s) => s.addEventListener('change', () => { repUI.filtros[s.dataset.filtro] = s.value; pintar(); }));
+  panel.querySelector('#rp-inac').addEventListener('change', (e) => { repUI.inactivos = e.target.checked; panelReportes(panel); });
+  const pl = panel.querySelector('#rp-pl');
+  if (pl) pl.addEventListener('change', () => {
+    repUI.plantilla = pl.value;
+    const x = plantillas.find((p) => p.id === pl.value);
+    if (x) { repUI.sel = x.columnas.filter((id) => porId[id] || /^vac:/.test(id)); repUI.filtros = { ...x.filtros }; }
+    panelReportes(panel);
+  });
+  const borrar = panel.querySelector('#rp-borrar');
+  if (borrar) borrar.addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    const x = plantillas.find((p) => p.id === repUI.plantilla);
+    if (!x || !confirm(`¿Eliminar la plantilla «${x.nombre}»?`)) return;
+    const r2 = await llamar('eliminarPlantillaReporte', { id: x.id });
+    if (!r2.ok) return toast(r2.message);
+    repUI.plantilla = ''; toast('Plantilla eliminada.'); panelReportes(panel);
+  }));
+  panel.querySelector('#rp-guardar').addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    if (!repUI.sel.length) return toast('Marca al menos una columna.');
+    const actual = plantillas.find((p) => p.id === repUI.plantilla);
+    const nombre = prompt('Nombre de la plantilla (si ya existe una con ese nombre, se reemplaza):', actual ? actual.nombre : '');
+    if (!nombre) return;
+    const filtros = Object.fromEntries(Object.entries(repUI.filtros).filter(([, v]) => v));
+    const r2 = await llamar('guardarPlantillaReporte', { plantilla: { nombre, columnas: repUI.sel, filtros } });
+    if (!r2.ok) return toast(r2.message);
+    repUI.plantilla = r2.data.id; toast('Plantilla guardada.'); panelReportes(panel);
+  }));
+  panel.querySelector('#rp-excel').addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    let XLSX; try { XLSX = await cargarXlsx(); } catch (e) { return toast(e.message); }
+    const cols = repUI.sel.map((id) => porId[id]), lista = filtradas();
+    const aoa = [cols.map((c) => c.nombre), ...lista.map((f) => cols.map((c) => (f[c.id] == null ? '' : f[c.id])))];
+    const hoja = XLSX.utils.aoa_to_sheet(aoa);
+    hoja['!cols'] = cols.map((c, j) => ({ wch: Math.min(45, Math.max(c.nombre.length, ...aoa.slice(1).map((r3) => String(r3[j]).length)) + 2) }));
+    hoja['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: cols.length - 1 } }) };
+    cols.forEach((c, j) => { if (c.tipo === 'monto') for (let i = 1; i < aoa.length; i++) { const ref = XLSX.utils.encode_cell({ r: i, c: j }); if (hoja[ref] && hoja[ref].t === 'n') hoja[ref].z = '#,##0.00'; } });
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Reporte');
+    const nombre = (plantillas.find((p) => p.id === repUI.plantilla) || {}).nombre || 'Reporte de personal';
+    XLSX.writeFile(libro, `${nombre.replace(/[^\wÁÉÍÓÚáéíóúÑñ ]+/g, '').trim().replace(/\s+/g, '_')}_${r.data.hoy}.xlsx`);
+  }));
+  pintar();
 }

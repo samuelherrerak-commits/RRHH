@@ -60,7 +60,7 @@ const LECTURAS = new Set(['estadoDeCuenta', 'datosAnticipo', 'listarAperturas', 
   'misNotificaciones', 'miAri', 'miCelebracion', 'celebracionesDelMes', 'miPerfil', 'listarCampanasDatos', 'datosPersonal', 'datosCruceNomina', 'misRecibos', 'listarLotes', 'detalleLote', 'panelSaldosVacaciones', 'listarPlanificacionesVac', 'panelPlanificacionVac', 'miPlanificacion', 'equipoPlanificacion',
   // pantallas de RRHH (quincena, Omega, AR-I, salarios): también solo consultan; antes borraban la memoria al abrirse
   'historialSalarios', 'empresasIvss', 'omegaNuevosBeneficiarios', 'listarAri', 'panelAri', 'panelCampanaDatos', 'listarNominasEspeciales', 'quincenaListar', 'quincenaVer', 'previaDetalle', 'vacacionesQuincena',
-  'omegaInicio', 'omegaTarjetas', 'omegaQuincena', 'omegaLote', 'omegaBeneficios', 'asignarRecibos', 'verReciboRRHH', 'varias']);
+  'omegaInicio', 'omegaTarjetas', 'omegaQuincena', 'omegaLote', 'omegaBeneficios', 'asignarRecibos', 'verReciboRRHH', 'varias', 'datosReporte', 'listarPlantillasReporte']);
 const memoria = new Map();
 const VIGENCIA_MS = 60000;
 
