@@ -3860,10 +3860,11 @@ var Servicio = (function () {
         ['APROBADA_JEFE', 'REGISTRADA'].forEach(function (est) {
           repo.vacSolicitudesPorEstado(est).forEach(function (x) {
             var pagos = (x.imputacion || []).filter(function (i) { return i.pagaPeriodo; });
-            if (!pagos.length || Omega.quincenaDePagoVacaciones(x.inicio) !== id) return;
+            var qPago = Omega.quincenaDePagoVacaciones(x.inicio), atrasada = est === 'APROBADA_JEFE' && qPago < id;
+            if (!pagos.length || (qPago !== id && !atrasada)) return;
             var e = repo.empleadoPorClave(x.clave) || {};
             lista.push({ id: x.id, clave: x.clave, cedula: e.cedulaNumero || x.clave.slice(1), nombre: e.nombre || x.clave, empresa: e.nombre ? Empleados.empresaFideicomiso(e) : '',
-              inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '',
+              inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '', atrasada: atrasada, quincenaPago: qPago,
               periodos: pagos.map(function (i) { return { periodo: i.periodo, dias: i.diasDelPeriodo }; }) });
           });
         });

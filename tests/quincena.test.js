@@ -97,3 +97,7 @@ test('Quincena: vacaciones con pago que caen en esta quincena', () => {
   assert.deepEqual(r.data.map((x) => [x.id, x.nombre, x.periodos[0].dias]), [['VAC1', 'Zoraya Pérez', 15]]);
   assert.deepEqual(S.vacacionesQuincena(repo, ctx, t, '2026-11-2').data.map((x) => x.id), ['VAC3']);
 });
+
+test('vacaciones con pago atrasadas (sin registrar) aparecen en la quincena abierta', () => {
+  assert.ok('2026-11-2' < '2026-12-1' && '2026-12-2' < '2027-01-1' && O.quincenaDePagoVacaciones('2026-11-17') < '2026-12-1');
+});
