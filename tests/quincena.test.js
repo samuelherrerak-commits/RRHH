@@ -43,11 +43,13 @@ test('reporte de nómina contra los activos: faltantes, egresados, nombres que n
 });
 
 test('vacaciones con pago: se pagan en la última quincena antes de salir', () => {
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-20'), '2026-11-1');
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-15'), '2026-11-1');
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-03'), '2026-10-2');
-  assert.equal(O.quincenaDePagoVacaciones('2027-01-05'), '2026-12-2');
-});
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-08'), '2026-12-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-22'), '2026-12-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-23'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-31'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2027-01-07'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2027-01-08'), '2027-01-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-11-03'), '2026-10-2');});
 
 function escenario() {
   const repo = crearRepo([
@@ -93,5 +95,10 @@ test('Quincena: vacaciones con pago que caen en esta quincena', () => {
   repo.st.vacSolicitudes.VAC3 = { id: 'VAC3', clave: 'V12345678', inicio: '2026-12-02', dias: 5, estado: 'REGISTRADA', imputacion: [{ periodo: '2025-2026', diasDelPeriodo: 16, pagaPeriodo: true }] };
   const r = S.vacacionesQuincena(repo, ctx, t, '2026-11-1');
   assert.deepEqual(r.data.map((x) => [x.id, x.nombre, x.periodos[0].dias]), [['VAC1', 'Zoraya Pérez', 15]]);
-  assert.deepEqual(S.vacacionesQuincena(repo, ctx, t, '2026-11-2').data.map((x) => x.id), ['VAC3']);
+  // VAC1 no se registró en la 1.ª: sigue apareciendo en la 2.ª como atrasada
+  assert.deepEqual(S.vacacionesQuincena(repo, ctx, t, '2026-11-2').data.map((x) => [x.id, x.atrasada]), [['VAC1', true], ['VAC3', false]]);
+});
+
+test('vacaciones con pago atrasadas (sin registrar) aparecen en la quincena abierta', () => {
+  assert.ok('2026-11-2' < '2026-12-1' && '2026-12-2' < '2027-01-1' && O.quincenaDePagoVacaciones('2026-11-17') < '2026-12-1');
 });

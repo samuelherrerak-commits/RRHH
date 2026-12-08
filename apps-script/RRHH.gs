@@ -1777,13 +1777,13 @@ var Omega = (function () {
     
     
       /**
-       * Quincena en la que se paga una vacación con pago: la última quincena pagada antes de salir (o el mismo día).
-       * Sale del 16 al 31 → 1.ª quincena de ese mes (se paga el 15); sale del 1 al 15 → 2.ª quincena del mes anterior.
+       * Quincena en la que se paga una vacación con pago, según el día en que sale:
+       * del 8 al 22 → 1.ª quincena de ese mes; del 23 al fin de mes → 2.ª de ese mes; del 1 al 7 → 2.ª del mes anterior.
        */
       function quincenaDePagoVacaciones(inicio) {
         var y = Number(inicio.slice(0, 4)), m = Number(inicio.slice(5, 7)), d = Number(inicio.slice(8, 10));
-        if (d >= 15) return idQuincena(y + '-' + ('0' + m).slice(-2), 1);
-        if (m === 1) { y--; m = 12; } else m--;
+        if (d >= 8 && d <= 22) return idQuincena(y + '-' + ('0' + m).slice(-2), 1);
+        if (d <= 7) { if (m === 1) { y--; m = 12; } else m--; }
         return idQuincena(y + '-' + ('0' + m).slice(-2), 2);
       }
     
@@ -3764,10 +3764,11 @@ var Servicio = (function () {
         ['APROBADA_JEFE', 'REGISTRADA'].forEach(function (est) {
           repo.vacSolicitudesPorEstado(est).forEach(function (x) {
             var pagos = (x.imputacion || []).filter(function (i) { return i.pagaPeriodo; });
-            if (!pagos.length || Omega.quincenaDePagoVacaciones(x.inicio) !== id) return;
+            var qPago = Omega.quincenaDePagoVacaciones(x.inicio), atrasada = est === 'APROBADA_JEFE' && qPago < id;
+            if (!pagos.length || (qPago !== id && !atrasada)) return;
             var e = repo.empleadoPorClave(x.clave) || {};
             lista.push({ id: x.id, clave: x.clave, cedula: e.cedulaNumero || x.clave.slice(1), nombre: e.nombre || x.clave, empresa: e.nombre ? Empleados.empresaFideicomiso(e) : '',
-              inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '',
+              inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '', atrasada: atrasada, quincenaPago: qPago,
               periodos: pagos.map(function (i) { return { periodo: i.periodo, dias: i.diasDelPeriodo }; }) });
           });
         });
@@ -4827,7 +4828,7 @@ var Servicio = (function () {
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-08.1';
+var VERSION = '2026-12-08.2';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Servicio'];
 
