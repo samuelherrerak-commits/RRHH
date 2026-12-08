@@ -107,6 +107,8 @@ function crearRepo(empleadosFilas) {
     eliminarOmegaQuincena: (id) => { delete st.omegaQ[id]; },
     omegaPagos: (q, lote) => (st.omegaPagos || []).filter((x) => x.quincena === q && x.lote === lote).map((x) => JSON.parse(JSON.stringify(x))),
     agregarOmegaPagos: (lista) => { st.omegaPagos = (st.omegaPagos || []).concat(lista.map((x) => JSON.parse(JSON.stringify(x)))); },
+    plantillasReporte: () => (st.reportes || []).map((x) => JSON.parse(JSON.stringify(x))),
+    guardarPlantillaReporte: (pl) => { st.reportes = (st.reportes || []).filter((x) => x.id !== pl.id).concat([JSON.parse(JSON.stringify(pl))]); },
     perfil: (c) => (st.perfiles && st.perfiles[c] ? JSON.parse(JSON.stringify(st.perfiles[c])) : null),
     perfiles: () => Object.values(st.perfiles || {}).map((p) => JSON.parse(JSON.stringify(p))),
     guardarPerfil: (p) => { st.perfiles = st.perfiles || {}; st.perfiles[p.clave] = JSON.parse(JSON.stringify(p)); },
