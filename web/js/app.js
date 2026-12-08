@@ -2872,15 +2872,24 @@ async function pasoVacacionesQ(ctx) {
   const { cont, q } = ctx, r = await llamar('vacacionesQuincena', { id: q.id });
   if (!r.ok) { cont.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
   const lista = r.data, ref = `Quincena ${etiquetaQ(q)}`;
+  const fq = (f) => (f ? window.Vacaciones.corta(f) : '');
+  const porEmp = {};
+  lista.forEach((x) => { (porEmp[x.empresa || 'Sin empresa'] = porEmp[x.empresa || 'Sin empresa'] || []).push(x); });
+  ['AIV', 'PCA'].forEach((e) => { porEmp[e] = porEmp[e] || []; });
+  const grupos = Object.entries(porEmp).filter(([e, g]) => g.length || e === 'AIV' || e === 'PCA').sort((a, b) => (a[0] < b[0] ? -1 : 1));
   cont.innerHTML = `<section class="tarjeta">
     <div><h2>2 · Vacaciones con pago</h2><p class="suave">Solicitudes aprobadas de «Disfrute de días con pago» que se pagan en esta quincena (1.ª quincena: salen del 8 al 22 · 2.ª quincena: salen del 23 al 7 del mes siguiente). Regístralas en la nómina y márcalas aquí.</p></div>
-    ${lista.length ? `<div class="tabla-caja"><table class="tabla-omega"><thead><tr><th>Colaborador</th><th class="num">Cédula</th><th>Sale · reintegro</th><th class="num">Días</th><th>Período que se paga</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${lista.map((x) => `<tr><td><b>${esc(x.nombre)}</b><br><span class="suave">${esc(x.empresa)}</span>${x.atrasada ? ` <span class="chip chip-espera">Atrasada · ${esc(x.quincenaPago)}</span>` : ""}</td><td class="num">${esc(x.cedula)}</td>
-        <td>${esc(window.Vacaciones.corta(x.inicio))} · ${esc(x.reintegro ? window.Vacaciones.corta(x.reintegro) : '')}</td><td class="num">${x.dias}</td>
+    ${lista.length ? `<div class="vac-q-empresas">${grupos.map(([emp, g]) => {
+      const pend = g.filter((x) => x.estado !== 'REGISTRADA').length;
+      return `<details class="vac-q-empresa"><summary><span class="vac-q-nombre">${esc(emp)}</span><span class="suave">${g.length} ${g.length === 1 ? 'vacación' : 'vacaciones'} · ${pend ? `${pend} por registrar` : 'todas registradas'}</span></summary>
+      <div class="tabla-caja"><table class="tabla-omega"><thead><tr><th>Colaborador</th><th class="num">Cédula</th><th>Inicio</th><th>Culminación</th><th>Reintegro</th><th class="num">Días</th><th>Período que se paga</th><th>Estado</th><th></th></tr></thead><tbody>
+      ${g.map((x) => `<tr><td><b>${esc(x.nombre)}</b>${x.atrasada ? `<br><span class="chip chip-espera">Atrasada · ${esc(x.quincenaPago)}</span>` : ''}</td><td class="num">${esc(x.cedula)}</td>
+        <td>${esc(fq(x.inicio))}</td><td>${esc(fq(x.culminacion))}</td><td>${esc(fq(x.reintegro))}</td><td class="num">${x.dias}</td>
         <td>${x.periodos.map((p) => `${esc(p.periodo)} (${p.dias} días)`).join('<br>')}</td>
         <td>${x.estado === 'REGISTRADA' ? `<span class="chip chip-ok">Registrada</span><br><span class="suave">${esc(x.nomina)}</span>` : '<span class="chip chip-espera">Por registrar</span>'}</td>
         <td>${x.estado === 'REGISTRADA' ? '' : `<button class="btn btn-chico" data-reg-vac-q="${esc(x.id)}">Registrada en nómina</button>`}</td></tr>`).join('')}</tbody></table></div>
-      <div class="fila"><button class="btn btn-sec btn-chico" id="copiar-vac-q">Copiar cédula, nombre y días</button></div>` : '<p class="vacio">No hay vacaciones con pago para esta quincena.</p>'}
+      <div class="fila"><button class="btn btn-sec btn-chico" data-copiar-vac-q="${esc(emp)}">Copiar ${esc(emp)}: cédula, nombre, fechas y días</button></div></details>`;
+    }).join('')}</div>` : '<p class="vacio">No hay vacaciones con pago para esta quincena.</p>'}
     </section>${botonListo(ctx, 'vacaciones')}`;
   activarListo(ctx, 'vacaciones', () => ({ total: lista.length, registradas: lista.filter((x) => x.estado === 'REGISTRADA').length }));
   cont.querySelectorAll('[data-reg-vac-q]').forEach((b) => b.addEventListener('click', () => conBoton(b, async () => {
@@ -2888,10 +2897,11 @@ async function pasoVacacionesQ(ctx) {
     if (!x.ok) return toast(x.message);
     toast('Registrada.'); panelOmega(ctx.panel);
   })));
-  cont.querySelector('#copiar-vac-q')?.addEventListener('click', async () => {
-    const t = ['Cédula\tNombre\tSale\tDías\tPeríodo pagado', ...lista.map((x) => `${x.cedula}\t${x.nombre}\t${window.Vacaciones.corta(x.inicio)}\t${x.dias}\t${x.periodos.map((p) => `${p.periodo} (${p.dias})`).join(', ')}`)].join('\n');
+  cont.querySelectorAll('[data-copiar-vac-q]').forEach((b) => b.addEventListener('click', async () => {
+    const g = porEmp[b.dataset.copiarVacQ] || [];
+    const t = ['Cédula\tNombre\tInicio\tCulminación\tReintegro\tDías\tPeríodo pagado', ...g.map((x) => `${x.cedula}\t${x.nombre}\t${fq(x.inicio)}\t${fq(x.culminacion)}\t${fq(x.reintegro)}\t${x.dias}\t${x.periodos.map((p) => `${p.periodo} (${p.dias})`).join(', ')}`)].join('\n');
     try { await navigator.clipboard.writeText(t); toast('Copiado.'); } catch { toast('No se pudo copiar.'); }
-  });
+  }));
 }
 
 /** Lee un reporte PDF de la nómina y lo revisa contra los empleados del CAC. */
