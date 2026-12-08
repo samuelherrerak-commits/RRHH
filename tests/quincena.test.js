@@ -43,11 +43,13 @@ test('reporte de nómina contra los activos: faltantes, egresados, nombres que n
 });
 
 test('vacaciones con pago: se pagan en la última quincena antes de salir', () => {
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-20'), '2026-11-1');
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-15'), '2026-11-1');
-  assert.equal(O.quincenaDePagoVacaciones('2026-11-03'), '2026-10-2');
-  assert.equal(O.quincenaDePagoVacaciones('2027-01-05'), '2026-12-2');
-});
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-08'), '2026-12-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-22'), '2026-12-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-23'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2026-12-31'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2027-01-07'), '2026-12-2');
+  assert.equal(O.quincenaDePagoVacaciones('2027-01-08'), '2027-01-1');
+  assert.equal(O.quincenaDePagoVacaciones('2026-11-03'), '2026-10-2');});
 
 function escenario() {
   const repo = crearRepo([

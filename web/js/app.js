@@ -2873,7 +2873,7 @@ async function pasoVacacionesQ(ctx) {
   if (!r.ok) { cont.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
   const lista = r.data, ref = `Quincena ${etiquetaQ(q)}`;
   cont.innerHTML = `<section class="tarjeta">
-    <div><h2>2 · Vacaciones con pago</h2><p class="suave">Solicitudes aprobadas de «Disfrute de días con pago» que se pagan en esta quincena (la última quincena antes de salir de vacaciones). Regístralas en la nómina y márcalas aquí.</p></div>
+    <div><h2>2 · Vacaciones con pago</h2><p class="suave">Solicitudes aprobadas de «Disfrute de días con pago» que se pagan en esta quincena (1.ª quincena: salen del 8 al 22 · 2.ª quincena: salen del 23 al 7 del mes siguiente). Regístralas en la nómina y márcalas aquí.</p></div>
     ${lista.length ? `<div class="tabla-caja"><table class="tabla-omega"><thead><tr><th>Colaborador</th><th class="num">Cédula</th><th>Sale · reintegro</th><th class="num">Días</th><th>Período que se paga</th><th>Estado</th><th></th></tr></thead><tbody>
       ${lista.map((x) => `<tr><td><b>${esc(x.nombre)}</b><br><span class="suave">${esc(x.empresa)}</span></td><td class="num">${esc(x.cedula)}</td>
         <td>${esc(window.Vacaciones.corta(x.inicio))} · ${esc(x.reintegro ? window.Vacaciones.corta(x.reintegro) : '')}</td><td class="num">${x.dias}</td>

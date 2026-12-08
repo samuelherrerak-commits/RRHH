@@ -228,13 +228,13 @@
 
 
   /**
-   * Quincena en la que se paga una vacación con pago: la última quincena pagada antes de salir (o el mismo día).
-   * Sale del 16 al 31 → 1.ª quincena de ese mes (se paga el 15); sale del 1 al 15 → 2.ª quincena del mes anterior.
+   * Quincena en la que se paga una vacación con pago, según el día en que sale:
+   * del 8 al 22 → 1.ª quincena de ese mes; del 23 al fin de mes → 2.ª de ese mes; del 1 al 7 → 2.ª del mes anterior.
    */
   function quincenaDePagoVacaciones(inicio) {
     var y = Number(inicio.slice(0, 4)), m = Number(inicio.slice(5, 7)), d = Number(inicio.slice(8, 10));
-    if (d >= 15) return idQuincena(y + '-' + ('0' + m).slice(-2), 1);
-    if (m === 1) { y--; m = 12; } else m--;
+    if (d >= 8 && d <= 22) return idQuincena(y + '-' + ('0' + m).slice(-2), 1);
+    if (d <= 7) { if (m === 1) { y--; m = 12; } else m--; }
     return idQuincena(y + '-' + ('0' + m).slice(-2), 2);
   }
 
