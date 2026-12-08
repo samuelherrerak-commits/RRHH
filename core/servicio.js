@@ -525,7 +525,7 @@
   function vistaConstancia(c, ahora, p) {
     return {
       id: c.id, nombre: c.nombre, cedula: c.cedula, empresa: c.empresa, empresaNombre: Constancia.NOMBRES_EMPRESA[c.empresa] || c.empresa,
-      cargo: c.cargo, organizacion: c.organizacion, fechaIngreso: c.fechaIngreso, salario: c.salario,
+      cargo: c.cargo, organizacion: c.organizacion, fechaIngreso: c.fechaIngreso, salario: c.salario, moneda: c.moneda || '',
       emision: c.emision, vence: c.vence, estado: Constancia.estadoConstancia(c, ahora), destinatario: c.destinatario || '',
       firmante: p ? firmante(p) : undefined,
     };
@@ -1559,10 +1559,11 @@
     ['APROBADA_JEFE', 'REGISTRADA'].forEach(function (est) {
       repo.vacSolicitudesPorEstado(est).forEach(function (x) {
         var pagos = (x.imputacion || []).filter(function (i) { return i.pagaPeriodo; });
-        if (!pagos.length || Omega.quincenaDePagoVacaciones(x.inicio) !== id) return;
+        var qPago = Omega.quincenaDePagoVacaciones(x.inicio), atrasada = est === 'APROBADA_JEFE' && qPago < id;
+        if (!pagos.length || (qPago !== id && !atrasada)) return;
         var e = repo.empleadoPorClave(x.clave) || {};
         lista.push({ id: x.id, clave: x.clave, cedula: e.cedulaNumero || x.clave.slice(1), nombre: e.nombre || x.clave, empresa: e.nombre ? Empleados.empresaFideicomiso(e) : '',
-          inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '',
+          inicio: x.inicio, culminacion: x.culminacion, reintegro: x.reintegro, dias: x.dias, estado: x.estado, nomina: x.nomina || '', atrasada: atrasada, quincenaPago: qPago,
           periodos: pagos.map(function (i) { return { periodo: i.periodo, dias: i.diasDelPeriodo }; }) });
       });
     });
@@ -1678,6 +1679,45 @@
       beneficiosCargados: repo.omegaBeneficios().length,
       sinTarjeta: Object.keys(sin).filter(function (k) { return activos[k]; }).length,
     });
+  }
+
+  /* Nuevos beneficiarios de Omega (formato de registro V10.1): quiénes faltan por registrar y sus datos para el TXT */
+  var NOMBRE_ARCHIVO_OMEGA = { PCA: 'PROSEIN', AIV: 'AUSTRAL' };
+  function registradosOmega(repo, empresa) { try { return JSON.parse(repo.omegaConfig()['registrados_' + empresa] || '{}'); } catch (e) { return {}; } }
+  function partirNombre(nombre) {
+    var p = String(nombre || '').trim().split(/\s+/);
+    if (p.length >= 4) return { nombre1: p[0], nombre2: p.slice(1, p.length - 2).join(' '), apellido1: p[p.length - 2], apellido2: p[p.length - 1] };
+    if (p.length === 3) return { nombre1: p[0], nombre2: '', apellido1: p[1], apellido2: p[2] };
+    return { nombre1: p[0] || '', nombre2: '', apellido1: p[1] || '', apellido2: '' };
+  }
+  function omegaNuevosBeneficiarios(repo, ctx, token, empresa) {
+    if (!sesionRRHH(ctx, token)) return err('SESION', 'No autorizado.');
+    if (!Omega.EMPRESAS[empresa]) return err('VALIDACION', 'Elige la empresa.');
+    var cfg = configOmega(repo), c = repo.omegaConfig(), reg = registradosOmega(repo, empresa), sin = repo.omegaSinTarjeta(), hoy = hoyCaracas(ctx);
+    var hace60 = Vacaciones.sumarDiasTxt(hoy, -60);
+    var personas = repo.todosEmpleados().filter(function (e) { return e.estado !== 'Inactivo' && !e.fueraNomina && Empleados.empresaFideicomiso(e) === empresa; }).map(function (e) {
+      var k = Empleados.claveCedula(e), pf = repo.perfil ? repo.perfil(k) : null, dat = (pf && pf.datos) || {}, f = e.fechaIngreso, n = e.fechaNacimiento;
+      var ingreso = f ? fechaIso(f) : '';
+      return Object.assign({ clave: k, nombre: e.nombre, tipo: e.cedulaLetra || 'V', cedula: e.cedulaNumero, sexo: /^F/i.test(e.genero || '') ? 'F' : /^M/i.test(e.genero || '') ? 'M' : '',
+        nacimiento: n ? fechaIso(n) : '', correo: (dat.contacto && dat.contacto.correo) || '', celular: (dat.contacto && dat.contacto.telefono) || '', cuenta: (dat.personales && dat.personales.cuenta) || '',
+        ingreso: ingreso, reciente: !!ingreso && ingreso >= hace60, sinTarjeta: !!sin[k], registrado: reg[k] || null }, partirNombre(e.nombre));
+    }).sort(function (a, b) { return (b.ingreso || '') < (a.ingreso || '') ? -1 : 1; });
+    return ok({ empresa: { id: empresa, nombreArchivo: c['nombreArchivo_' + empresa] || NOMBRE_ARCHIVO_OMEGA[empresa], rif: cfg.empresas[empresa].rif, correo: c.correoBeneficiarios || 'GESTIONHUMANA@PROSEIN.COM' },
+      personas: personas });
+  }
+  /** Después de generar el TXT: quedan marcadas como registradas en Omega (ya no se proponen). */
+  function omegaMarcarRegistrados(repo, ctx, token, empresa, claves, archivo, opciones) {
+    var s = sesionRRHH(ctx, token);
+    if (!s) return err('SESION', 'No autorizado.');
+    if (!Omega.EMPRESAS[empresa]) return err('VALIDACION', 'Elige la empresa.');
+    var reg = registradosOmega(repo, empresa), cuando = hoyCaracas(ctx), cambio = {};
+    (claves || []).slice(0, 500).forEach(function (k) { if (repo.empleadoPorClave(k)) reg[k] = { fecha: cuando, archivo: String(archivo || '').slice(0, 60) }; });
+    cambio['registrados_' + empresa] = JSON.stringify(reg);
+    if (opciones && opciones.correo) cambio.correoBeneficiarios = String(opciones.correo).trim().toUpperCase().slice(0, 80);
+    if (opciones && opciones.nombreArchivo) cambio['nombreArchivo_' + empresa] = String(opciones.nombreArchivo).trim().toUpperCase().slice(0, 40);
+    repo.guardarOmegaConfig(cambio);
+    repo.log('OMEGA_BENEFICIARIOS', s.clave, empresa + ' · ' + (claves || []).length + ' · ' + archivo);
+    return ok({ registrados: (claves || []).length });
   }
 
   function omegaGuardarConfig(repo, ctx, token, d) {
@@ -2410,7 +2450,127 @@
     return ok({ mes: mes, hoy: hoy, filas: filas, sinNacimiento: sinNacimiento });
   }
 
+  /* ---------- Reportes a la medida (RRHH) ----------
+   * Una fila por colaborador con datos de varios módulos; la pantalla elige columnas, filtra y baja el Excel.
+   * Las plantillas guardan columnas y filtros con un nombre, compartidas entre el equipo de Gestión Humana.
+   */
+  function salarioActual(repo, emp) {
+    var k = Empleados.claveCedula(emp), ult = null;
+    (repo.salariosMes ? repo.salariosMes() : []).forEach(function (s) { if (s.clave === k && (!ult || s.mes > ult.mes)) ult = s; });
+    return ult ? Number(ult.salario) : Number(emp.salarioMensual) || 0;
+  }
+  function textoFecha(f) { return f ? ('0' + f.d).slice(-2) + '/' + ('0' + f.m).slice(-2) + '/' + f.y : ''; }
+  function aniosCumplidos(f, hoy) {
+    if (!f) return '';
+    var y = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7)), d = Number(hoy.slice(8, 10));
+    return y - f.y - (m < f.m || (m === f.m && d < f.d) ? 1 : 0);
+  }
+  function columnasReporte() {
+    var c = [
+      ['Colaborador', 'cedula', 'Cédula'], ['Colaborador', 'nombre', 'Nombre y apellido'], ['Colaborador', 'empresa', 'Empresa'],
+      ['Colaborador', 'departamento', 'Departamento'], ['Colaborador', 'localidad', 'Localidad'], ['Colaborador', 'puesto', 'Cargo'],
+      ['Colaborador', 'estado', 'Estatus'], ['Colaborador', 'fechaIngreso', 'Fecha de ingreso'], ['Colaborador', 'antiguedad', 'Antigüedad (años)', 'numero'],
+      ['Colaborador', 'fechaNacimiento', 'Fecha de nacimiento'], ['Colaborador', 'edad', 'Edad', 'numero'], ['Colaborador', 'genero', 'Género'],
+      ['Colaborador', 'jefe', 'Jefe directo'], ['Colaborador', 'fueraNomina', 'Fuera de nómina'],
+      ['Salario', 'salario', 'Salario mensual', 'monto'],
+      ['Vacaciones', 'vacTotal', 'Días pendientes (total)', 'numero'], ['Vacaciones', 'vacProxima', 'Próximas vacaciones aprobadas'],
+      ['Vacaciones', 'vacSolicitudesAnio', 'Días aprobados este año', 'numero'],
+      ['Fideicomiso', 'fidAportado', 'Total aportado', 'monto'], ['Fideicomiso', 'fidAnticipos', 'Anticipos pagados', 'monto'], ['Fideicomiso', 'fidDisponible', 'Disponible para anticipo', 'monto'],
+      ['Constancias', 'constancias', 'Constancias emitidas', 'numero'], ['Constancias', 'constanciaUltima', 'Última constancia'],
+    ];
+    Perfil.SECCIONES.forEach(function (sec) {
+      if (sec.lista) { c.push(['Perfil · ' + sec.nombre, 'fam:total', 'Personas en carga familiar', 'numero'], ['Perfil · ' + sec.nombre, 'fam:hijos', 'Hijos', 'numero'], ['Perfil · ' + sec.nombre, 'fam:detalle', 'Detalle de la carga familiar']); return; }
+      sec.campos.forEach(function (f) { c.push(['Perfil · ' + sec.nombre, 'perfil:' + sec.id + '.' + f.id, f.nombre]); });
+    });
+    c.push(['Perfil · Datos personales y otros', 'perfilActualizado', 'Perfil actualizado el']);
+    return c.map(function (x) { return { grupo: x[0], id: x[1], nombre: x[2], tipo: x[3] || 'texto' }; });
+  }
+
+  function datosReporte(repo, ctx, token, opciones) {
+    if (!leerToken(ctx, token, ['RRHH', 'ADMIN'])) return err('SESION', 'No autorizado.');
+    opciones = opciones || {};
+    var hoy = hoyCaracas(ctx), anio = hoy.slice(0, 4), p = repo.parametros();
+    var todos = repo.todosEmpleados(), nombres = {};
+    todos.forEach(function (e) { nombres[Empleados.claveCedula(e)] = e.nombre; });
+    var perfiles = {}; (repo.perfiles ? repo.perfiles() : []).forEach(function (x) { perfiles[x.clave] = x; });
+    var periodos = {};
+    var filas = todos.filter(function (e) { return e.cedulaNumero && (opciones.inactivos || e.estado !== 'Inactivo'); }).map(function (e) {
+      var k = Empleados.claveCedula(e), u = ubicacion(e);
+      var f = { cedula: e.cedulaLetra + '-' + e.cedulaNumero, nombre: e.nombre, empresa: Constancia.NOMBRES_EMPRESA[u.empresa] || u.empresa, departamento: u.departamento, localidad: u.localidad,
+        puesto: e.puesto || '', estado: e.estado || 'Activo', fechaIngreso: textoFecha(e.fechaIngreso), antiguedad: aniosCumplidos(e.fechaIngreso, hoy),
+        fechaNacimiento: textoFecha(e.fechaNacimiento), edad: aniosCumplidos(e.fechaNacimiento, hoy), genero: e.genero || '',
+        jefe: e.jefe ? (nombres[e.jefe] || e.jefe) : '', fueraNomina: e.fueraNomina ? 'Sí' : 'No', salario: salarioActual(repo, e) || '' };
+      var c = contextoVac(repo, ctx, e);
+      f.vacTotal = c.saldo.total;
+      c.saldo.porPeriodo.forEach(function (x) { if (x.pendientes > 0) { periodos[x.periodo] = true; f['vac:' + x.periodo] = x.pendientes; } });
+      var aprobadas = c.solicitudes.filter(function (x) { return ['APROBADA_JEFE', 'REGISTRADA'].indexOf(x.estado) !== -1; });
+      var prox = aprobadas.filter(function (x) { return x.inicio >= hoy; }).sort(function (a, b) { return a.inicio < b.inicio ? -1 : 1; })[0];
+      f.vacProxima = prox ? fechaCorta(prox.inicio) + ' (' + prox.dias + ' días)' : '';
+      f.vacSolicitudesAnio = aprobadas.filter(function (x) { return String(x.inicio).slice(0, 4) === anio; }).reduce(function (t, x) { return t + (Number(x.dias) || 0); }, 0);
+      var r = Prestaciones.resumenTrabajador(repo.aportesDe(k), repo.anticiposDe(k), parametrosPrestaciones(p));
+      f.fidAportado = r.totalAportado; f.fidAnticipos = r.anticiposPagados; f.fidDisponible = r.disponible;
+      var cs = repo.constanciasDe(k).sort(function (a, b) { return b.emision - a.emision; });
+      f.constancias = cs.length; f.constanciaUltima = cs.length ? Constancia.fechaCorta(Constancia.fechaCaracas(cs[0].emision)) : '';
+      var pf = perfiles[k], d = pf && pf.datos || {};
+      Perfil.SECCIONES.forEach(function (sec) {
+        if (sec.lista) {
+          var fam = d[sec.id] || [];
+          f['fam:total'] = fam.length;
+          f['fam:hijos'] = fam.filter(function (x) { return /^Hijo/.test(x.parentesco || ''); }).length;
+          f['fam:detalle'] = fam.map(function (x) { return (x.nombre || '') + ' (' + (x.parentesco || '') + (x.fechaNacimiento ? ', ' + fechaCorta(x.fechaNacimiento) : '') + ')'; }).join('; ');
+          return;
+        }
+        sec.campos.forEach(function (c2) { var v = (d[sec.id] || {})[c2.id]; f['perfil:' + sec.id + '.' + c2.id] = c2.tipo === 'fecha' && v ? fechaCorta(v) : (v == null ? '' : v); });
+      });
+      f.perfilActualizado = pf && pf.actualizado ? Constancia.fechaCorta(Constancia.fechaCaracas(pf.actualizado)) : '';
+      return f;
+    }).sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; });
+    var columnas = columnasReporte();
+    var i = columnas.map(function (x) { return x.id; }).indexOf('vacProxima');
+    Object.keys(periodos).sort().forEach(function (per, j) { columnas.splice(i + j, 0, { grupo: 'Vacaciones', id: 'vac:' + per, nombre: 'Pendientes ' + per, tipo: 'numero' }); });
+    return ok({ columnas: columnas, filas: filas, hoy: hoy });
+  }
+
+  function limpiarPlantilla(x) {
+    var cols = (Array.isArray(x.columnas) ? x.columnas : []).map(String).filter(function (c) { return /^[\w:.\-]{1,80}$/.test(c); }).slice(0, 150);
+    var fil = {};
+    Object.keys(x.filtros || {}).slice(0, 10).forEach(function (k) { if (/^\w{1,30}$/.test(k)) fil[k] = String(x.filtros[k] == null ? '' : x.filtros[k]).slice(0, 120); });
+    return { columnas: cols, filtros: fil };
+  }
+  function listarPlantillasReporte(repo, ctx, token) {
+    if (!leerToken(ctx, token, ['RRHH', 'ADMIN'])) return err('SESION', 'No autorizado.');
+    return ok(repo.plantillasReporte().filter(function (x) { return x.estado !== 'ELIMINADA'; }).sort(function (a, b) { return a.nombre < b.nombre ? -1 : 1; }));
+  }
+  function guardarPlantillaReporte(repo, ctx, token, datos) {
+    var s = leerToken(ctx, token, ['RRHH', 'ADMIN']);
+    if (!s) return err('SESION', 'No autorizado.');
+    datos = datos || {};
+    var nombre = String(datos.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (nombre.length < 3) return err('VALIDACION', 'Ponle un nombre a la plantilla (al menos 3 letras).');
+    var limpio = limpiarPlantilla(datos);
+    if (!limpio.columnas.length) return err('VALIDACION', 'Marca al menos una columna.');
+    var vivas = repo.plantillasReporte().filter(function (x) { return x.estado !== 'ELIMINADA'; });
+    var actual = datos.id ? vivas.filter(function (x) { return x.id === datos.id; })[0] : vivas.filter(function (x) { return x.nombre.toLowerCase() === nombre.toLowerCase(); })[0];
+    if (datos.id && !actual) return err('NO_ENCONTRADO', 'Esa plantilla ya no existe.');
+    var pl = { id: actual ? actual.id : 'REP-' + ctx.ahora().toString(36).toUpperCase() + Math.floor(Math.random() * 1296).toString(36).toUpperCase(),
+      nombre: nombre, columnas: limpio.columnas, filtros: limpio.filtros, por: s.clave, actualizada: ctx.ahora(), estado: 'ACTIVA' };
+    repo.guardarPlantillaReporte(pl);
+    repo.log('REPORTE_PLANTILLA', s.clave, pl.id + ' · ' + nombre);
+    return ok(pl);
+  }
+  function eliminarPlantillaReporte(repo, ctx, token, id) {
+    var s = leerToken(ctx, token, ['RRHH', 'ADMIN']);
+    if (!s) return err('SESION', 'No autorizado.');
+    var pl = repo.plantillasReporte().filter(function (x) { return x.id === id && x.estado !== 'ELIMINADA'; })[0];
+    if (!pl) return err('NO_ENCONTRADO', 'Esa plantilla ya no existe.');
+    pl.estado = 'ELIMINADA'; pl.actualizada = ctx.ahora();
+    repo.guardarPlantillaReporte(pl);
+    repo.log('REPORTE_PLANTILLA_ELIMINADA', s.clave, id);
+    return ok({ id: id });
+  }
+
   var api = {
+    datosReporte: datosReporte, listarPlantillasReporte: listarPlantillasReporte, guardarPlantillaReporte: guardarPlantillaReporte, eliminarPlantillaReporte: eliminarPlantillaReporte,
     avisosCelebraciones: function (repo, ctx) { return ok(avisosCelebraciones(repo, ctx)); }, miCelebracion: miCelebracion, celebracionesDelMes: celebracionesDelMes, reenviarCelebracion: reenviarCelebracion,
     miPerfil: miPerfil, guardarMiPerfil: guardarMiPerfil, crearCampanaDatos: crearCampanaDatos, listarCampanasDatos: listarCampanasDatos,
     panelCampanaDatos: panelCampanaDatos, editarCampanaDatos: editarCampanaDatos, lanzarCampanaDatos: lanzarCampanaDatos, eliminarCampanaDatos: eliminarCampanaDatos, cargarPlanCampanas: cargarPlanCampanas, recordarCampanaDatos: recordarCampanaDatos, cerrarCampanaDatos: cerrarCampanaDatos, datosPersonal: datosPersonal,
@@ -2418,7 +2578,7 @@
     rechazarNominaEspecial: rechazarNominaEspecial, cancelarNominaEspecial: cancelarNominaEspecial, datosCruceNomina: datosCruceNomina, guardarAliasNombre: guardarAliasNombre, guardarVerificacionNomina: guardarVerificacionNomina,
     quincenaListar: quincenaListar, quincenaVer: quincenaVer, quincenaAbrir: quincenaAbrir, quincenaPaso: quincenaPaso, previaDetalle: previaDetalle, vacacionesQuincena: vacacionesQuincena,
     omegaInicio: omegaInicio, omegaGuardarConfig: omegaGuardarConfig, omegaTarjetas: omegaTarjetas, omegaMarcarTarjeta: omegaMarcarTarjeta,
-    omegaAbrirQuincena: omegaAbrirQuincena, omegaQuincena: omegaQuincena, omegaCambiarTasa: omegaCambiarTasa, omegaAnticipo1Q: omegaAnticipo1Q, omegaEliminarQuincena: omegaEliminarQuincena,
+    omegaAbrirQuincena: omegaAbrirQuincena, omegaQuincena: omegaQuincena, omegaCambiarTasa: omegaCambiarTasa, omegaNuevosBeneficiarios: omegaNuevosBeneficiarios, omegaMarcarRegistrados: omegaMarcarRegistrados, omegaAnticipo1Q: omegaAnticipo1Q, omegaEliminarQuincena: omegaEliminarQuincena,
     omegaLote: omegaLote, omegaAjustarLinea: omegaAjustarLinea, omegaValidarLote: omegaValidarLote, omegaReabrirLote: omegaReabrirLote,
     omegaImportarBeneficios: omegaImportarBeneficios, omegaBeneficios: omegaBeneficios, omegaEditarBeneficio: omegaEditarBeneficio,
     iniciarSesion: iniciarSesion, iniciarSesionAdmin: iniciarSesionAdmin,

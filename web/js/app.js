@@ -600,7 +600,7 @@ async function vistaRRHH() {
   if (soloPruebas.includes(pestana)) pestana = 'vacaciones';
   app.innerHTML = `<div class="layout">
     <div class="pestanas" role="tablist" aria-orientation="vertical"><p class="lateral-titulo">Gestión Humana</p>
-      ${[['vacaciones', 'Vacaciones'], ['empleados', 'Empleados'], ['constancias', 'Constancias'], ['fideicomiso', 'Fideicomiso'], ['recibos', 'Recibos de pago'], ['omega', 'Quincena'], ['nominas', 'Nóminas especiales'], ['datos', 'Datos del personal'], ...(miCuenta ? [['micuenta', 'Mi cuenta']] : []), ...(miEquipo ? [['miequipo', 'Mi equipo']] : [])].filter(([k]) => !soloPruebas.includes(k)).map(([k, t]) =>
+      ${[['vacaciones', 'Vacaciones'], ['empleados', 'Empleados'], ['constancias', 'Constancias'], ['fideicomiso', 'Fideicomiso'], ['recibos', 'Recibos de pago'], ['omega', 'Quincena'], ['nominas', 'Nóminas especiales'], ['datos', 'Datos del personal'], ['reportes', 'Reportes'], ...(miCuenta ? [['micuenta', 'Mi cuenta']] : []), ...(miEquipo ? [['miequipo', 'Mi equipo']] : [])].filter(([k]) => !soloPruebas.includes(k)).map(([k, t]) =>
         `<button class="pestana" role="tab" data-p="${k}" aria-selected="${k === pestana}">${t}</button>`).join('')}
     </div>
     <div id="panel" class="contenido"></div></div>`;
@@ -611,6 +611,7 @@ async function vistaRRHH() {
   if (pestana === 'omega') return panelOmega(panel);
   if (pestana === 'nominas') return panelNominas(panel);
   if (pestana === 'datos') return panelDatosPersonal(panel);
+  if (pestana === 'reportes') return panelReportes(panel);
   if (pestana === 'empleados') return panelEmpleados(panel);
   if (pestana === 'constancias') return panelConstancias(panel);
   if (pestana === 'vacaciones') return panelVacaciones(panel);
@@ -1340,7 +1341,7 @@ async function vistaVerificar(id) {
       <tr><th>Cargo</th><td>${esc(c.cargo)}</td></tr>
       <tr><th>Dirigida a</th><td>${esc(c.destinatario || 'A quien pueda interesar')}</td></tr>
       <tr><th>Fecha de ingreso</th><td>${esc(c.fechaIngreso)}</td></tr>
-      <tr><th>Salario mensual</th><td>${bs(c.salario)}</td></tr>
+      <tr><th>Salario mensual</th><td>${c.moneda === 'USD' ? 'USD ' + Number(c.salario || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : bs(c.salario)}</td></tr>
       <tr><th>Fecha de emisión</th><td>${fechaCaracas(c.emision)}</td></tr>
       <tr><th>Fecha de vencimiento</th><td>${fechaCaracas(c.vence)}</td></tr>
       <tr><th>Código</th><td>${esc(c.id)}</td></tr>
@@ -2042,6 +2043,7 @@ async function panelOmega(panel) {
     if (omegaUI.vista === 'tarjetas') return await vistaTarjetasOmega(panel);
     if (omegaUI.vista === 'beneficios') return await vistaBeneficiosOmega(panel);
     if (omegaUI.vista === 'empresas') return await vistaEmpresasOmega(panel);
+    if (omegaUI.vista === 'nuevos') return await vistaNuevosBeneficiarios(panel);
     return await vistaInicioQuincena(panel);
   } catch (ex) { panel.innerHTML = `<p class="error-msg">${esc(ex.message || 'Error')}</p>`; }
 }
@@ -2076,6 +2078,7 @@ async function vistaInicioOmega(panel) {
       <div class="accesos">
         <button class="acceso acceso-azul" type="button" data-om-ir="tarjetas"><span class="acceso-texto"><b>Tarjetas de alimentación</b><span>${d.sinTarjeta} persona${d.sinTarjeta === 1 ? '' : 's'} sin tarjeta: su cestaticket va por Transferencia. Márcalas aquí.</span></span></button>
         <button class="acceso acceso-rojo" type="button" data-om-ir="beneficios"><span class="acceso-texto"><b>Beneficios de Omega Transferencia</b><span>${d.beneficiosCargados} persona${d.beneficiosCargados === 1 ? '' : 's'} con complemento, vehículo, bono o comisiones en $.</span></span></button>
+        <button class="acceso acceso-oro" type="button" data-om-ir="nuevos"><span class="acceso-texto"><b>Nuevos beneficiarios</b><span>Archivo TXT para registrar en Omega a quienes ingresaron a la empresa.</span></span></button>
         <button class="acceso acceso-carbon" type="button" data-om-ir="empresas"><span class="acceso-texto"><b>Empresas y porcentajes</b><span>Razón social y RIF de cada empresa para el archivo de Omega; comisión, IVA y retención.</span>${faltaRif.length ? `<span class="chip chip-error">Falta el RIF de ${faltaRif.join(' y ')}</span>` : ''}</span></button>
       </div>
     </section>
@@ -2734,6 +2737,7 @@ async function vistaInicioQuincena(panel) {
       <div class="accesos">
         <button class="acceso acceso-azul" type="button" data-om-ir="tarjetas"><span class="acceso-texto"><b>Tarjetas de alimentación</b><span>${d.sinTarjeta} sin tarjeta: su cestaticket va por Transferencia.</span></span></button>
         <button class="acceso acceso-rojo" type="button" data-om-ir="beneficios"><span class="acceso-texto"><b>Complemento de alimentación</b><span>${d.beneficiosCargados} personas con montos en $ (complemento, vehículo, bono, comisiones garantizadas).</span></span></button>
+        <button class="acceso acceso-oro" type="button" data-om-ir="nuevos"><span class="acceso-texto"><b>Nuevos beneficiarios</b><span>Archivo TXT para registrar en Omega a quienes ingresaron a la empresa.</span></span></button>
         <button class="acceso acceso-carbon" type="button" data-om-ir="empresas"><span class="acceso-texto"><b>Empresas y porcentajes</b><span>Razón social y RIF para los archivos de Omega.</span>${faltaRif.length ? `<span class="chip chip-error">Falta el RIF de ${faltaRif.join(' y ')}</span>` : ''}</span></button>
       </div></section>`;
   panel.querySelectorAll('[data-om-ir]').forEach((b) => b.addEventListener('click', () => irOmega(panel, { vista: b.dataset.omIr, buscar: '', filtro: '' })));
@@ -2869,9 +2873,9 @@ async function pasoVacacionesQ(ctx) {
   if (!r.ok) { cont.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
   const lista = r.data, ref = `Quincena ${etiquetaQ(q)}`;
   cont.innerHTML = `<section class="tarjeta">
-    <div><h2>2 · Vacaciones con pago</h2><p class="suave">Solicitudes aprobadas de «Disfrute de días con pago» que se pagan en esta quincena (la última quincena antes de salir de vacaciones). Regístralas en la nómina y márcalas aquí.</p></div>
+    <div><h2>2 · Vacaciones con pago</h2><p class="suave">Solicitudes aprobadas de «Disfrute de días con pago» que se pagan en esta quincena (1.ª quincena: salen del 8 al 22 · 2.ª quincena: salen del 23 al 7 del mes siguiente). Regístralas en la nómina y márcalas aquí.</p></div>
     ${lista.length ? `<div class="tabla-caja"><table class="tabla-omega"><thead><tr><th>Colaborador</th><th class="num">Cédula</th><th>Sale · reintegro</th><th class="num">Días</th><th>Período que se paga</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${lista.map((x) => `<tr><td><b>${esc(x.nombre)}</b><br><span class="suave">${esc(x.empresa)}</span></td><td class="num">${esc(x.cedula)}</td>
+      ${lista.map((x) => `<tr><td><b>${esc(x.nombre)}</b><br><span class="suave">${esc(x.empresa)}</span>${x.atrasada ? ` <span class="chip chip-espera">Atrasada · ${esc(x.quincenaPago)}</span>` : ""}</td><td class="num">${esc(x.cedula)}</td>
         <td>${esc(window.Vacaciones.corta(x.inicio))} · ${esc(x.reintegro ? window.Vacaciones.corta(x.reintegro) : '')}</td><td class="num">${x.dias}</td>
         <td>${x.periodos.map((p) => `${esc(p.periodo)} (${p.dias} días)`).join('<br>')}</td>
         <td>${x.estado === 'REGISTRADA' ? `<span class="chip chip-ok">Registrada</span><br><span class="suave">${esc(x.nomina)}</span>` : '<span class="chip chip-espera">Por registrar</span>'}</td>
@@ -3499,4 +3503,181 @@ async function pintarCelebraciones(sub) {
     toast(x.data.push === 'ENVIADO' ? `Aviso enviado a ${x.data.nombre}.` : `Aviso enviado a la campanita de ${x.data.nombre}${x.data.push === 'SIN_DESTINATARIOS' ? ' (no tiene los avisos al celular activados)' : ''}.`);
   })));
   sub.querySelectorAll('[data-tarjeta]').forEach((b) => b.addEventListener('click', () => conBoton(b, () => { const f = d.filas[Number(b.dataset.tarjeta)]; return descargarTarjeta({ tipo: f.tipo, nombre: f.nombre, anios: f.anios }); })));
+}
+
+/* ---------- Omega: archivo de nuevos beneficiarios (formato de registro V10.1) ---------- */
+
+let nuevosUI = { empresa: 'PCA', servicio: 'TRANSFERENCIA', todos: false, datos: null, sel: {} };
+async function vistaNuevosBeneficiarios(panel) {
+  if (!nuevosUI.datos || nuevosUI.datos.empresa.id !== nuevosUI.empresa) {
+    panel.innerHTML = `<div>${volverOmega()}</div>${esqueleto(2)}`;
+    const r = await llamar('omegaNuevosBeneficiarios', { empresa: nuevosUI.empresa });
+    if (!r.ok) { panel.innerHTML = `<div>${volverOmega()}</div><p class="error-msg">${esc(r.message)}</p>`; panel.querySelector('[data-om-volver]').addEventListener('click', () => irOmega(panel, { vista: 'inicio' })); return; }
+    nuevosUI.datos = r.data; nuevosUI.sel = {};
+    r.data.personas.forEach((x) => { if (x.reciente && !x.registrado) nuevosUI.sel[x.clave] = true; });
+  }
+  const d = nuevosUI.datos, e = d.empresa, lista = d.personas.filter((x) => nuevosUI.todos || nuevosUI.sel[x.clave] || (x.reciente && !x.registrado));
+  const CAMPOS = [['tipo', 'Tipo', 3], ['cedula', 'Cédula', 9], ['nombre1', '1er nombre', 12], ['nombre2', '2do nombre', 10], ['apellido1', '1er apellido', 12], ['apellido2', '2do apellido', 10],
+    ['sexo', 'Sexo', 3], ['nacimiento', 'Nacimiento', 0], ['correo', 'Correo', 18], ['celular', 'Celular', 11], ['cuenta', 'Cuenta (20 dígitos)', 20]];
+  const marcadas = d.personas.filter((x) => nuevosUI.sel[x.clave]);
+  panel.innerHTML = `<div>${volverOmega()}</div>
+    <section class="tarjeta"><div><h2>Nuevos beneficiarios de Omega</h2><p class="suave">Arma el TXT del «Formato de registro de beneficiarios» (V10.1) para registrar en Omega a quienes ingresaron. Te proponemos a los que entraron en los últimos 60 días y no se han registrado; revisa sus datos (los que faltan vienen de «Mi perfil» o hay que escribirlos).</p></div>
+      <div class="fila">
+        <label>Empresa <select id="nb-emp">${[['PCA', 'Prosein'], ['AIV', 'Austral']].map(([k, t]) => `<option value="${k}"${k === nuevosUI.empresa ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Tipo de servicio <select id="nb-serv">${['TRANSFERENCIA', 'TARJETA'].map((k) => `<option${k === nuevosUI.servicio ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label>Empresa (nombre del archivo) <input id="nb-nom" value="${esc(e.nombreArchivo)}" style="max-width:160px"></label>
+        <label>RIF <input id="nb-rif" value="${esc(e.rif)}" style="max-width:140px"></label>
+        <label class="grow">Correo de la empresa <input id="nb-correo" value="${esc(e.correo)}"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="nb-todos"${nuevosUI.todos ? ' checked' : ''}> Mostrar a todos los activos de la empresa (para agregar a alguien más)</label>
+    </section>
+    <section class="tarjeta"><div class="item-cab"><div><h2>${marcadas.length} beneficiario${marcadas.length === 1 ? '' : 's'} en el archivo</h2></div></div>
+      <div class="tabla-caja"><table class="tabla-omega tabla-nb"><thead><tr><th></th><th>Colaborador</th>${CAMPOS.map(([, t]) => `<th>${t}</th>`).join('')}</tr></thead><tbody>
+      ${lista.map((x) => `<tr class="${nuevosUI.sel[x.clave] ? '' : 'inactivo'}" data-fila="${esc(x.clave)}"><td><input type="checkbox" data-sel="${esc(x.clave)}"${nuevosUI.sel[x.clave] ? ' checked' : ''} aria-label="Incluir"></td>
+        <td><b>${esc(x.nombre)}</b><br><span class="suave">ingresó ${x.ingreso ? esc(V().corta(x.ingreso)) : '—'}${x.sinTarjeta ? ' · sin tarjeta' : ''}${x.registrado ? ` · registrado el ${esc(V().corta(x.registrado.fecha))}` : ''}</span></td>
+        ${CAMPOS.map(([k, , w]) => `<td><input data-k="${k}" value="${esc(x[k] || '')}"${k === 'nacimiento' ? ' type="date"' : ` style="width:${Math.max(3, w) * 0.62 + 1}em"`}${k === 'cedula' || k === 'cuenta' || k === 'celular' ? ' inputmode="numeric"' : ''}></td>`).join('')}</tr>`).join('') || `<tr><td colspan="${CAMPOS.length + 2}" class="vacio">No hay ingresos recientes por registrar. Marca «Mostrar a todos» para agregar a alguien.</td></tr>`}
+      </tbody></table></div>
+      <div class="error-msg" id="nb-err" hidden></div>
+      <div class="fila"><button class="btn" id="nb-txt"${marcadas.length ? '' : ' disabled'}>Generar TXT de nuevos beneficiarios</button></div></section>`;
+  panel.querySelector('[data-om-volver]').addEventListener('click', () => irOmega(panel, { vista: 'inicio' }));
+  const persona = (k) => d.personas.find((x) => x.clave === k);
+  panel.querySelectorAll('[data-fila] [data-k]').forEach((i) => i.addEventListener('change', () => { persona(i.closest('[data-fila]').dataset.fila)[i.dataset.k] = i.value.trim(); }));
+  panel.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => { if (c.checked) nuevosUI.sel[c.dataset.sel] = true; else delete nuevosUI.sel[c.dataset.sel]; vistaNuevosBeneficiarios(panel); }));
+  panel.querySelector('#nb-todos').addEventListener('change', (ev) => { nuevosUI.todos = ev.target.checked; vistaNuevosBeneficiarios(panel); });
+  panel.querySelector('#nb-emp').addEventListener('change', (ev) => { nuevosUI.empresa = ev.target.value; nuevosUI.datos = null; vistaNuevosBeneficiarios(panel); });
+  panel.querySelector('#nb-serv').addEventListener('change', (ev) => { nuevosUI.servicio = ev.target.value; });
+  panel.querySelector('#nb-txt').addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    const err = panel.querySelector('#nb-err'); errorEn(err, '');
+    panel.querySelectorAll('[data-fila]').forEach((tr) => tr.querySelectorAll('[data-k]').forEach((i) => { persona(tr.dataset.fila)[i.dataset.k] = i.value.trim(); }));
+    const hoy = new Date(), sel = d.personas.filter((x) => nuevosUI.sel[x.clave]);
+    const r = window.Omega.archivoBeneficiarios({ empresa: panel.querySelector('#nb-nom').value, rif: panel.querySelector('#nb-rif').value, correo: panel.querySelector('#nb-correo').value,
+      servicio: nuevosUI.servicio, fecha: { y: hoy.getFullYear(), m: hoy.getMonth() + 1, d: hoy.getDate() }, filas: sel });
+    panel.querySelectorAll('[data-fila]').forEach((tr) => tr.classList.remove('fila-error'));
+    if (r.error) {
+      (r.errores || []).forEach((x) => panel.querySelector(`[data-fila="${CSS.escape(sel[x.fila - 1].clave)}"]`)?.classList.add('fila-error'));
+      return errorEn(err, r.errores ? 'Revisa: ' + [...new Set(r.errores.map((x) => `${sel[x.fila - 1].nombre}: ${x.texto}`))].slice(0, 8).join(' · ') : r.error);
+    }
+    descargarTexto(r.nombre, r.contenido);
+    if (confirm(`Se descargó «${r.nombre}» con ${r.beneficiarios} beneficiario(s). ¿Marcarlos como registrados en Omega para que no se vuelvan a proponer?`)) {
+      const x = await llamar('omegaMarcarRegistrados', { empresa: nuevosUI.empresa, claves: sel.map((p) => p.clave), archivo: r.nombre, correo: panel.querySelector('#nb-correo').value, nombreArchivo: panel.querySelector('#nb-nom').value });
+      if (!x.ok) return toast(x.message);
+      nuevosUI.datos = null; toast('Listo: quedaron marcados como registrados.'); vistaNuevosBeneficiarios(panel);
+    }
+  }));
+}
+
+/* ---------- Reportes a la medida: columnas a elección, filtros, Excel y plantillas ---------- */
+
+const repUI = { sel: ['cedula', 'nombre', 'empresa', 'departamento', 'puesto', 'fechaIngreso'], filtros: {}, plantilla: '', inactivos: false };
+
+async function panelReportes(panel) {
+  panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2>${esqueleto(2)}</section>`;
+  const [r, rp] = await Promise.all([obtener('datosReporte', repUI.inactivos ? { inactivos: true } : {}), obtener('listarPlantillasReporte')]);
+  if (!r.ok) { panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)}</div></section>`; return; }
+  const { columnas, filas } = r.data, plantillas = rp.ok ? rp.data : [];
+  const porId = Object.fromEntries(columnas.map((c) => [c.id, c]));
+  repUI.sel = repUI.sel.filter((id) => porId[id]);
+  const grupos = [...new Set(columnas.map((c) => c.grupo))];
+  const valores = (k) => [...new Set(filas.map((f) => f[k]).filter(Boolean))].sort();
+  const FILTROS = [['empresa', 'Empresa'], ['departamento', 'Departamento'], ['localidad', 'Localidad'], ['puesto', 'Cargo']];
+
+  panel.innerHTML = `<div class="dos-col izq-angosta"><div class="col">
+    <section class="tarjeta">
+      <h2>Plantillas</h2>
+      <p class="suave">Guarda las columnas y filtros que usas seguido para bajar el mismo reporte con un clic.</p>
+      ${plantillas.length ? `<label>Plantilla <select id="rp-pl"><option value="">Elige una plantilla</option>${plantillas.map((x) => `<option value="${esc(x.id)}" ${x.id === repUI.plantilla ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+      <div class="fila"><button class="btn btn-sec" id="rp-borrar" ${repUI.plantilla ? '' : 'disabled'}>Eliminar plantilla</button></div>` : '<p class="suave">Todavía no hay plantillas guardadas.</p>'}
+    </section>
+    <section class="tarjeta">
+      <h2>Columnas</h2>
+      <label>Buscar columna <input id="rp-q" placeholder="Ej.: talla, vacaciones, salario" autocomplete="off"></label>
+      <div id="rp-cols" class="rep-grupos">${grupos.map((g) => `<details class="rep-grupo" ${['Colaborador'].includes(g) ? 'open' : ''}><summary><b>${esc(g)}</b> <span class="suave" data-cuenta="${esc(g)}"></span></summary>
+        <div class="fila rep-todas"><button class="enlace" data-todas="${esc(g)}">Marcar todas</button><button class="enlace" data-ninguna="${esc(g)}">Ninguna</button></div>
+        ${columnas.filter((c) => c.grupo === g).map((c) => `<label class="check rep-col" data-texto="${esc((c.nombre + ' ' + g).toLowerCase())}"><input type="checkbox" value="${esc(c.id)}" ${repUI.sel.includes(c.id) ? 'checked' : ''}> ${esc(c.nombre)}</label>`).join('')}</details>`).join('')}</div>
+    </section>
+    </div><div class="col">
+    <section class="tarjeta">
+      <h2>Filtros</h2>
+      <div class="filtros">${FILTROS.map(([k, t]) => `<label>${t} <select data-filtro="${k}"><option value="">Todos</option>${valores(k).map((v) => `<option ${repUI.filtros[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`).join('')}</div>
+      <label class="check"><input type="checkbox" id="rp-inac" ${repUI.inactivos ? 'checked' : ''}> Incluir colaboradores inactivos</label>
+    </section>
+    <section class="tarjeta">
+      <div class="fila"><h2 class="grow">Vista previa</h2><span class="suave" id="rp-total"></span></div>
+      <p class="suave">Orden de las columnas (usa las flechas para moverlas):</p>
+      <div id="rp-orden" class="rep-orden"></div>
+      <div class="tabla-caja" id="rp-tabla"></div>
+      <div class="fila"><button class="btn" id="rp-excel">Descargar Excel</button><button class="btn btn-sec" id="rp-guardar">Guardar como plantilla</button></div>
+    </section></div></div>`;
+
+  const filtradas = () => filas.filter((f) => FILTROS.every(([k]) => !repUI.filtros[k] || f[k] === repUI.filtros[k]));
+  const celda = (c, v) => (v === '' || v == null ? '' : c.tipo === 'monto' ? bs(v) : esc(v));
+  function pintar() {
+    const lista = filtradas();
+    panel.querySelector('#rp-total').textContent = `${lista.length} colaborador${lista.length === 1 ? '' : 'es'} · ${repUI.sel.length} columna${repUI.sel.length === 1 ? '' : 's'}`;
+    panel.querySelector('#rp-orden').innerHTML = repUI.sel.map((id, i) => `<span class="rep-chip">${i ? `<button data-mover="${i}" data-dir="-1" aria-label="Mover a la izquierda">‹</button>` : ''}${esc(porId[id].nombre)}${i < repUI.sel.length - 1 ? `<button data-mover="${i}" data-dir="1" aria-label="Mover a la derecha">›</button>` : ''}<button data-quitar="${esc(id)}" aria-label="Quitar">×</button></span>`).join('') || '<span class="suave">Marca columnas a la izquierda.</span>';
+    const cols = repUI.sel.map((id) => porId[id]);
+    panel.querySelector('#rp-tabla').innerHTML = cols.length ? `<table><thead><tr>${cols.map((c) => `<th>${esc(c.nombre)}</th>`).join('')}</tr></thead><tbody>${lista.slice(0, 30).map((f) => `<tr>${cols.map((c) => `<td>${celda(c, f[c.id])}</td>`).join('')}</tr>`).join('')}</tbody></table>${lista.length > 30 ? `<p class="suave" style="padding:8px 12px">Se muestran 30 de ${lista.length}. El Excel lleva todos.</p>` : ''}` : '';
+    grupos.forEach((g) => { const n = columnas.filter((c) => c.grupo === g && repUI.sel.includes(c.id)).length; panel.querySelector(`[data-cuenta="${CSS.escape(g)}"]`).textContent = n ? `· ${n}` : ''; });
+    panel.querySelector('#rp-excel').disabled = !cols.length || !lista.length;
+  }
+  const marcar = (id, si) => { if (si && !repUI.sel.includes(id)) repUI.sel.push(id); if (!si) repUI.sel = repUI.sel.filter((x) => x !== id); };
+  panel.querySelector('#rp-cols').addEventListener('change', (e) => { if (e.target.type === 'checkbox') { marcar(e.target.value, e.target.checked); pintar(); } });
+  panel.querySelector('#rp-cols').addEventListener('click', (e) => {
+    const g = e.target.dataset.todas || e.target.dataset.ninguna; if (!g) return;
+    const si = !!e.target.dataset.todas;
+    columnas.filter((c) => c.grupo === g).forEach((c) => { marcar(c.id, si); panel.querySelector(`#rp-cols input[value="${CSS.escape(c.id)}"]`).checked = si; });
+    pintar();
+  });
+  panel.querySelector('#rp-q').addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    panel.querySelectorAll('.rep-col').forEach((l) => { l.hidden = !!q && !l.dataset.texto.includes(q); });
+    panel.querySelectorAll('.rep-grupo').forEach((d) => { const vis = [...d.querySelectorAll('.rep-col')].some((l) => !l.hidden); d.hidden = !vis; if (q && vis) d.open = true; });
+  });
+  panel.querySelector('#rp-orden').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.quitar) { marcar(b.dataset.quitar, false); const cb = panel.querySelector(`#rp-cols input[value="${CSS.escape(b.dataset.quitar)}"]`); if (cb) cb.checked = false; }
+    else { const i = Number(b.dataset.mover), j = i + Number(b.dataset.dir); [repUI.sel[i], repUI.sel[j]] = [repUI.sel[j], repUI.sel[i]]; }
+    pintar();
+  });
+  panel.querySelectorAll('[data-filtro]').forEach((s) => s.addEventListener('change', () => { repUI.filtros[s.dataset.filtro] = s.value; pintar(); }));
+  panel.querySelector('#rp-inac').addEventListener('change', (e) => { repUI.inactivos = e.target.checked; panelReportes(panel); });
+  const pl = panel.querySelector('#rp-pl');
+  if (pl) pl.addEventListener('change', () => {
+    repUI.plantilla = pl.value;
+    const x = plantillas.find((p) => p.id === pl.value);
+    if (x) { repUI.sel = x.columnas.filter((id) => porId[id] || /^vac:/.test(id)); repUI.filtros = { ...x.filtros }; }
+    panelReportes(panel);
+  });
+  const borrar = panel.querySelector('#rp-borrar');
+  if (borrar) borrar.addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    const x = plantillas.find((p) => p.id === repUI.plantilla);
+    if (!x || !confirm(`¿Eliminar la plantilla «${x.nombre}»?`)) return;
+    const r2 = await llamar('eliminarPlantillaReporte', { id: x.id });
+    if (!r2.ok) return toast(r2.message);
+    repUI.plantilla = ''; toast('Plantilla eliminada.'); panelReportes(panel);
+  }));
+  panel.querySelector('#rp-guardar').addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    if (!repUI.sel.length) return toast('Marca al menos una columna.');
+    const actual = plantillas.find((p) => p.id === repUI.plantilla);
+    const nombre = prompt('Nombre de la plantilla (si ya existe una con ese nombre, se reemplaza):', actual ? actual.nombre : '');
+    if (!nombre) return;
+    const filtros = Object.fromEntries(Object.entries(repUI.filtros).filter(([, v]) => v));
+    const r2 = await llamar('guardarPlantillaReporte', { plantilla: { nombre, columnas: repUI.sel, filtros } });
+    if (!r2.ok) return toast(r2.message);
+    repUI.plantilla = r2.data.id; toast('Plantilla guardada.'); panelReportes(panel);
+  }));
+  panel.querySelector('#rp-excel').addEventListener('click', (ev) => conBoton(ev.currentTarget, async () => {
+    let XLSX; try { XLSX = await cargarXlsx(); } catch (e) { return toast(e.message); }
+    const cols = repUI.sel.map((id) => porId[id]), lista = filtradas();
+    const aoa = [cols.map((c) => c.nombre), ...lista.map((f) => cols.map((c) => (f[c.id] == null ? '' : f[c.id])))];
+    const hoja = XLSX.utils.aoa_to_sheet(aoa);
+    hoja['!cols'] = cols.map((c, j) => ({ wch: Math.min(45, Math.max(c.nombre.length, ...aoa.slice(1).map((r3) => String(r3[j]).length)) + 2) }));
+    hoja['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: cols.length - 1 } }) };
+    cols.forEach((c, j) => { if (c.tipo === 'monto') for (let i = 1; i < aoa.length; i++) { const ref = XLSX.utils.encode_cell({ r: i, c: j }); if (hoja[ref] && hoja[ref].t === 'n') hoja[ref].z = '#,##0.00'; } });
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Reporte');
+    const nombre = (plantillas.find((p) => p.id === repUI.plantilla) || {}).nombre || 'Reporte de personal';
+    XLSX.writeFile(libro, `${nombre.replace(/[^\wÁÉÍÓÚáéíóúÑñ ]+/g, '').trim().replace(/\s+/g, '_')}_${r.data.hoy}.xlsx`);
+  }));
+  pintar();
 }
