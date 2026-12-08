@@ -474,3 +474,11 @@ details.item[open] { gap: var(--s3); }
 .rep-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--fondo); border: 1px solid var(--linea); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 13px; }
 .rep-chip button { background: none; border: 0; cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 4px; color: var(--tinta-2); min-height: 0; }
 #rp-tabla td, #rp-tabla th { white-space: nowrap; font-size: 13px; }
+.vac-q-empresas { display: grid; gap: 12px; margin-top: 12px; }
+.vac-q-empresa { border: 1px solid var(--borde, #e5e5e5); border-radius: 14px; background: #fff; }
+.vac-q-empresa > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; }
+.vac-q-empresa > summary::-webkit-details-marker { display: none; }
+.vac-q-empresa > summary::after { content: '›'; font-size: 22px; transition: transform .2s; }
+.vac-q-empresa[open] > summary::after { transform: rotate(90deg); }
+.vac-q-nombre { font-weight: 700; font-size: 18px; margin-right: auto; }
+.vac-q-empresa .tabla-caja, .vac-q-empresa .fila { margin: 0 18px 16px; }
