@@ -226,12 +226,13 @@ async function vistaCuenta(cont = app, token = '', seccion = 'inicio') {
 /** Mientras la persona ve su inicio, se piden en segundo plano los datos de cada tarjeta. */
 /** Gestión Humana: las pantallas principales en UNA sola llamada al entrar (cada llamada a Google tarda ~1 s en arrancar). */
 function precargarRRHH() {
-  precargarVarios([
-    { action: 'bandejaVacaciones', datos: { estado: 'APROBADA_JEFE' } }, { action: 'bandejaAnticipos', datos: { estado: 'PENDIENTE' } },
-    { action: 'listarEmpleados', datos: { buscar: '', departamento: '', sinJefe: false } }, 'listarConstancias', 'panelSaldosVacaciones',
-    'listarPlanificacionesVac', 'listarLotes', { action: 'quincenaListar', datos: {} }, { action: 'omegaInicio', datos: {} },
-    { action: 'listarNominasEspeciales', datos: {} }, { action: 'datosPersonal', datos: {} }, 'listarPlantillasReporte',
-  ]).catch(() => {});
+  // en paquetes pequeños y en paralelo: un solo paquete con todo tardaba demasiado y hacía esperar a la primera pantalla
+  const paquetes = [
+    [{ action: 'bandejaVacaciones', datos: { estado: 'APROBADA_JEFE' } }, { action: 'bandejaAnticipos', datos: { estado: 'PENDIENTE' } }, 'listarConstancias'],
+    [{ action: 'listarEmpleados', datos: { buscar: '', departamento: '', sinJefe: false } }, 'panelSaldosVacaciones', 'listarPlanificacionesVac'],
+    [{ action: 'quincenaListar', datos: {} }, { action: 'listarNominasEspeciales', datos: {} }, 'listarLotes', 'listarPlantillasReporte'],
+  ];
+  paquetes.forEach((p) => precargarVarios(p).catch(() => {}));
 }
 
 async function precargarTrabajador(tk = {}) {

@@ -94,8 +94,10 @@ export async function precargarVarios(acciones, datos = {}) {
   const r = await llamar('varias', { pedidos: faltan.map((it) => ({ action: it.action, datos: it.datos })), ...('token' in datos ? { token: datos.token } : {}) });
   faltan.forEach((it, i) => {
     const res = r.ok && r.data && r.data[i] ? r.data[i] : r;   // si la llamada entera falló, cada una recibe ese error
-    if (!res.ok) memoria.delete(clave(it));
-    avisos[i](res);
+    if (res.ok) return avisos[i](res);
+    // si la precarga falló (Google lento u ocupado), la pantalla no se queda con el error: pide sus datos por su cuenta
+    memoria.delete(clave(it));
+    avisos[i](llamar(it.action, it.datos));
   });
 }
 
