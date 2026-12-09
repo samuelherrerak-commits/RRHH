@@ -52,7 +52,7 @@ async function llamarUnaVez(action, datos) {
 }
 
 /* ---------- Respuestas recientes en memoria ----------
- * Las consultas se guardan 1 minuto: al volver a una pantalla o al precargar no se espera otra vez al servidor.
+ * Las consultas se guardan 3 minutos: al volver a una pantalla o al precargar no se espera otra vez al servidor.
  * Cualquier acción que cambia algo (solicitar, aprobar, cargar…) borra esta memoria.
  */
 const LECTURAS = new Set(['estadoDeCuenta', 'datosAnticipo', 'listarAperturas', 'estadoAporte', 'prepararAporte', 'archivoAporte', 'candidatosCancelacion', 'listarCancelaciones', 'misConstancias', 'verificarConstancia', 'datosVacaciones', 'equipoVacaciones', 'bandejaAnticipos',
@@ -62,7 +62,7 @@ const LECTURAS = new Set(['estadoDeCuenta', 'datosAnticipo', 'listarAperturas', 
   'omegaNuevosBeneficiarios', 'panelCampanaDatos', 'listarNominasEspeciales', 'quincenaListar', 'quincenaVer', 'previaDetalle', 'vacacionesQuincena',
   'omegaInicio', 'omegaTarjetas', 'omegaQuincena', 'omegaLote', 'omegaBeneficios', 'asignarRecibos', 'verReciboRRHH', 'varias']);
 const memoria = new Map();
-const VIGENCIA_MS = 60000;
+const VIGENCIA_MS = 180000;   // 3 min; cualquier cambio que hagas la borra al instante
 
 export function olvidar() { memoria.clear(); }
 
@@ -85,16 +85,17 @@ export function precargar(action, datos = {}) { obtener(action, datos).catch(() 
  * Si alguna ya está en memoria (o en camino) no se vuelve a pedir.
  */
 export async function precargarVarios(acciones, datos = {}) {
-  const claves = (a) => a + '|' + JSON.stringify(datos);
-  const faltan = acciones.filter((a) => { const m = memoria.get(claves(a)); return !(m && Date.now() - m.t < VIGENCIA_MS); });
+  // cada acción puede ser 'nombre' (usa `datos`) o { action, datos } con sus propios datos
+  const items = acciones.map((a) => (typeof a === 'string' ? { action: a, datos } : { action: a.action, datos: a.datos || {} }));
+  const clave = (it) => it.action + '|' + JSON.stringify(it.datos);
+  const faltan = items.filter((it) => { const m = memoria.get(clave(it)); return !(m && Date.now() - m.t < VIGENCIA_MS); });
   if (!faltan.length) return;
-  const avisos = {};
-  faltan.forEach((a) => { let listo; const promesa = new Promise((r) => { listo = r; }); avisos[a] = listo; memoria.set(claves(a), { t: Date.now(), promesa }); });
-  const r = await llamar('varias', { pedidos: faltan.map((action) => ({ action, datos })), ...('token' in datos ? { token: datos.token } : {}) });
-  faltan.forEach((a, i) => {
+  const avisos = faltan.map((it) => { let listo; const promesa = new Promise((r) => { listo = r; }); memoria.set(clave(it), { t: Date.now(), promesa }); return listo; });
+  const r = await llamar('varias', { pedidos: faltan.map((it) => ({ action: it.action, datos: it.datos })), ...('token' in datos ? { token: datos.token } : {}) });
+  faltan.forEach((it, i) => {
     const res = r.ok && r.data && r.data[i] ? r.data[i] : r;   // si la llamada entera falló, cada una recibe ese error
-    if (!res.ok) memoria.delete(claves(a));
-    avisos[a](res);
+    if (!res.ok) memoria.delete(clave(it));
+    avisos[i](res);
   });
 }
 

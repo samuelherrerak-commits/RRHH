@@ -39,7 +39,7 @@ async function arrancar() {
   document.body.classList.toggle('en-entrada', !s);
   document.getElementById('usuario').textContent = s && s.nombre ? primerNombre(s.nombre) + (s.rol !== 'TRABAJADOR' ? ' · Gestión Humana' : '') : '';
   if (s) setTimeout(sugerirInstalacion, 1200);   // después de entrar, sin tapar lo primero que se ve
-  if (s && s.rol !== 'TRABAJADOR') return vistaRRHH();
+  if (s && s.rol !== 'TRABAJADOR') { precargarRRHH(); return vistaRRHH(); }
   if (s) { precargarTrabajador(); return vistaCuenta(app, '', seccionDesdeHash()); }
   return vistaLogin();
 }
@@ -97,7 +97,7 @@ function vistaLogin() {
         const r = await llamar('loginAdmin', { cedula: f.cedula.value, clave: f.clave.value, token: '' });
         if (!r.ok) return errorEn(err, r.message);
         sesion.guardar({ token: r.data.token, rol: r.data.rol, nombre: r.data.nombre, genero: r.data.genero || '', tokenTrabajador: r.data.tokenTrabajador || '', esJefe: !!r.data.esJefe, pushId: r.data.pushId || '' });
-        precargar('bandejaVacaciones', { estado: estadoVacRRHH });
+        precargarRRHH();
         if (r.data.tokenTrabajador) precargarTrabajador({ token: r.data.tokenTrabajador });
         if (r.data.esJefe && !r.data.tokenTrabajador) precargar('equipoVacaciones');   // si es empleado, su equipo va en «Mi cuenta» (ya precargado)
         return arrancar();
@@ -224,6 +224,16 @@ async function vistaCuenta(cont = app, token = '', seccion = 'inicio') {
 }
 
 /** Mientras la persona ve su inicio, se piden en segundo plano los datos de cada tarjeta. */
+/** Gestión Humana: las pantallas principales en UNA sola llamada al entrar (cada llamada a Google tarda ~1 s en arrancar). */
+function precargarRRHH() {
+  precargarVarios([
+    { action: 'bandejaVacaciones', datos: { estado: 'APROBADA_JEFE' } }, { action: 'bandejaAnticipos', datos: { estado: 'PENDIENTE' } },
+    { action: 'listarEmpleados', datos: { buscar: '', departamento: '', sinJefe: false } }, 'listarConstancias', 'panelSaldosVacaciones',
+    'listarPlanificacionesVac', 'listarLotes', { action: 'quincenaListar', datos: {} }, { action: 'omegaInicio', datos: {} },
+    { action: 'listarNominasEspeciales', datos: {} }, { action: 'datosPersonal', datos: {} }, 'listarPlantillasReporte',
+  ]).catch(() => {});
+}
+
 async function precargarTrabajador(tk = {}) {
   // Todo en una sola llamada: un solo cupo de Google (el límite es 30 simultáneas) y ~1 s en vez de ~1 s por cada una.
   await precargarVarios(['miCelebracion', 'equipoVacaciones', 'misRecibos', 'miPerfil', 'datosVacaciones', 'misConstancias', 'datosAnticipo', 'miPlanificacion'], tk).catch(() => {});
@@ -2422,7 +2432,7 @@ const ESTADOS_NOM = { SOLICITADA: ['Por registrar', 'espera'], REGISTRADA: ['Reg
 const montoNom = (n, moneda) => (moneda === '$' ? usd(n) : bs(n));
 
 async function panelNominas(panel) {
-  const r = await llamar('listarNominasEspeciales', {});
+  const r = await obtener('listarNominasEspeciales', {});
   if (!r.ok) { if (r.code === 'SESION') { toast(r.message); return arrancar(); } panel.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
   const { yo, solicitudes } = r.data, pend = solicitudes.filter((x) => x.estado === 'SOLICITADA');
   const SUB = [['solicitar', 'Solicitar nómina'], ['pendientes', `Por registrar${pend.length ? ` (${pend.length})` : ''}`], ['historial', 'Historial']];
@@ -2713,7 +2723,7 @@ const PASOS_Q = [['detalle', 'Detalle de empleado'], ['vacaciones', 'Vacaciones'
 const repPdf = {};   // resultados de reportes PDF leídos en esta sesión, por quincena y paso
 
 async function vistaInicioQuincena(panel) {
-  const [lq, ini] = await Promise.all([llamar('quincenaListar', {}), llamar('omegaInicio', {})]);
+  const [lq, ini] = await Promise.all([obtener('quincenaListar', {}), obtener('omegaInicio', {})]);
   const lista = respuestaOmega(panel, lq); if (!lista) return;
   const d = respuestaOmega(panel, ini); if (!d) return;
   const h = new Date(Date.now() - 4 * 3600e3), mesHoy = h.toISOString().slice(0, 7), qHoy = h.getUTCDate() <= 15 ? 1 : 2;
