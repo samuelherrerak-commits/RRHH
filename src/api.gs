@@ -6,7 +6,7 @@
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-09.1';
+var VERSION = '2026-12-10.1';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Servicio'];
 
@@ -388,7 +388,7 @@ function guardarCache_(pre, vals) {
 }
 
 function invalidar_(nombre) {
-  delete memo_[nombre]; delete memo_['v:' + nombre];
+  delete memo_[nombre]; delete memo_['v:' + nombre]; delete memo_['idx:' + nombre];
   if (CACHEABLES[nombre]) try { CacheService.getScriptCache().put('ver:' + nombre, String(Date.now()) + Math.floor(Math.random() * 1000), CACHE_SEGUNDOS); } catch (e) { /* sin caché */ }
 }
 
@@ -403,6 +403,15 @@ function onEdit(e) {
 function refrescarDatos() {
   invalidarTodo_();
   SpreadsheetApp.getUi().alert('Listo', 'El sistema volverá a leer todas las hojas.', SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/** Filas de una hoja agrupadas por clave (se arma una sola vez por petición; antes se recorría la hoja entera por cada persona). */
+function porClave_(nombre, claveDe) {
+  var k = 'idx:' + nombre;
+  if (memo_[k]) return memo_[k];
+  var m = {};
+  leer_(nombre).forEach(function (f) { var c = claveDe(f); (m[c] = m[c] || []).push(f); });
+  return (memo_[k] = m);
 }
 
 function leer_(nombre) {
@@ -532,7 +541,7 @@ function crearRepo_() {
     },
     feriados: function () { return leer_('FERIADOS').map(function (f) { return fechaIso_(f.fecha); }).filter(function (f) { return /^\d{4}-\d{2}-\d{2}$/.test(f); }); },
     vacPeriodosDe: function (clave) {
-      return leer_('VAC_PERIODOS').filter(function (f) { return texto_(f.clave) === clave; }).map(function (f) {
+      return (porClave_('VAC_PERIODOS', function (f) { return texto_(f.clave); })[clave] || []).map(function (f) {
         return { periodo: texto_(f.periodo), correspondientes: Number(f.correspondientes) || 0, disfrutadosPrevios: Number(f.disfrutadosPrevios) || 0 };
       });
     },
@@ -551,7 +560,7 @@ function crearRepo_() {
       r.setValues(filas.map(function (f) { return [f.clave, f.periodo, f.correspondientes, f.disfrutadosPrevios]; }));
       invalidar_('VAC_PERIODOS');
     },
-    vacSolicitudesDe: function (clave) { return leer_('VAC_SOLICITUDES').map(vacSolicitud_).filter(function (s) { return s.clave === clave; }); },
+    vacSolicitudesDe: function (clave) { return (porClave_('VAC_SOLICITUDES', function (f) { return texto_(f.clave); })[clave] || []).map(vacSolicitud_); },
     vacSolicitudesPorJefe: function (clave) { return leer_('VAC_SOLICITUDES').map(vacSolicitud_).filter(function (s) { return s.jefe === clave; }); },
     vacSolicitudesPorEstado: function (estado) { return leer_('VAC_SOLICITUDES').map(vacSolicitud_).filter(function (s) { return s.estado === estado; }); },
     vacSolicitudPorId: function (id) { return leer_('VAC_SOLICITUDES').map(vacSolicitud_).filter(function (s) { return s.id === id; })[0] || null; },
@@ -602,7 +611,7 @@ function crearRepo_() {
       return null;
     },
     aportesDe: function (clave) {
-      return leer_('APORTES').filter(function (a) { return texto_(a.clave) === clave; }).map(function (a) {
+      return (porClave_('APORTES', function (f) { return texto_(f.clave); })[clave] || []).map(function (a) {
         var c = cierresTodos().filter(function (x) {
           return Number(x.anio) === Number(a.anio) && Number(x.trimestre) === Number(a.trimestre) && x.empresa === a.empresa;
         })[0];
@@ -1067,7 +1076,8 @@ function registrarSuscripcionPush_(externalId, d) {
 function asegurarHoja_(nombre) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (ss.getSheetByName(nombre)) return;
-  var h = ss.insertSheet(nombre);
+  var h;
+  try { h = ss.insertSheet(nombre); } catch (e) { if (ss.getSheetByName(nombre)) return; throw e; }   // otra llamada la creó al mismo tiempo
   h.getRange(1, 1, 1, HOJAS[nombre].length).setValues([HOJAS[nombre]]).setFontWeight('bold');
   h.setFrozenRows(1);
 }
