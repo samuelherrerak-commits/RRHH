@@ -226,12 +226,13 @@ async function vistaCuenta(cont = app, token = '', seccion = 'inicio') {
 /** Mientras la persona ve su inicio, se piden en segundo plano los datos de cada tarjeta. */
 /** Gestión Humana: las pantallas principales en UNA sola llamada al entrar (cada llamada a Google tarda ~1 s en arrancar). */
 function precargarRRHH() {
-  precargarVarios([
-    { action: 'bandejaVacaciones', datos: { estado: 'APROBADA_JEFE' } }, { action: 'bandejaAnticipos', datos: { estado: 'PENDIENTE' } },
-    { action: 'listarEmpleados', datos: { buscar: '', departamento: '', sinJefe: false } }, 'listarConstancias', 'panelSaldosVacaciones',
-    'listarPlanificacionesVac', 'listarLotes', { action: 'quincenaListar', datos: {} }, { action: 'omegaInicio', datos: {} },
-    { action: 'listarNominasEspeciales', datos: {} }, { action: 'datosPersonal', datos: {} }, 'listarPlantillasReporte',
-  ]).catch(() => {});
+  // en paquetes pequeños y en paralelo: un solo paquete con todo tardaba demasiado y hacía esperar a la primera pantalla
+  const paquetes = [
+    [{ action: 'bandejaVacaciones', datos: { estado: 'APROBADA_JEFE' } }, { action: 'bandejaAnticipos', datos: { estado: 'PENDIENTE' } }, 'listarConstancias'],
+    [{ action: 'listarEmpleados', datos: { buscar: '', departamento: '', sinJefe: false } }, 'panelSaldosVacaciones', 'listarPlanificacionesVac'],
+    [{ action: 'quincenaListar', datos: {} }, { action: 'listarNominasEspeciales', datos: {} }, 'listarLotes', 'listarPlantillasReporte'],
+  ];
+  paquetes.forEach((p) => precargarVarios(p).catch(() => {}));
 }
 
 async function precargarTrabajador(tk = {}) {
@@ -3596,7 +3597,11 @@ const repUI = { sel: ['cedula', 'nombre', 'empresa', 'departamento', 'puesto', '
 async function panelReportes(panel) {
   panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2>${esqueleto(2)}</section>`;
   const [r, rp] = await Promise.all([obtener('datosReporte', repUI.inactivos ? { inactivos: true } : {}), obtener('listarPlantillasReporte')]);
-  if (!r.ok) { panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)}</div></section>`; return; }
+  if (!r.ok) {
+    panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)} <span class="suave">(${esc(r.code || '')})</span></div><div class="fila"><button class="btn" id="rp-reintentar">Reintentar</button></div></section>`;
+    panel.querySelector('#rp-reintentar').addEventListener('click', () => panelReportes(panel));
+    return;
+  }
   const { columnas, filas } = r.data, plantillas = rp.ok ? rp.data : [];
   const porId = Object.fromEntries(columnas.map((c) => [c.id, c]));
   repUI.sel = repUI.sel.filter((id) => porId[id]);
