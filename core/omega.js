@@ -216,8 +216,9 @@
       var filas = [];
       for (var i = f + 1; i < matriz.length; i++) {
         var row = matriz[i] || [], ced = String(row[col.cedula] == null ? '' : row[col.cedula]).replace(/\D/g, '');
-        if (ced.length < 5) continue;
-        var o = { cedula: ced, nombre: col.nombre != null ? String(row[col.nombre] || '').trim() : '' };
+        var nom = col.nombre != null ? String(row[col.nombre] || '').trim() : '';
+        if (ced.length < 5) { if (!nom || !/[a-z]{2,}\s+[a-z]{2,}/i.test(nom)) continue; ced = ''; }   // sin cédula: se busca por nombre al cargar
+        var o = { cedula: ced, nombre: nom };
         ADICIONALES.forEach(function (k) { o[k] = col[k] != null ? monto(row[col[k]]) : 0; });
         filas.push(o);
       }

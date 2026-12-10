@@ -1765,8 +1765,9 @@ var Omega = (function () {
           var filas = [];
           for (var i = f + 1; i < matriz.length; i++) {
             var row = matriz[i] || [], ced = String(row[col.cedula] == null ? '' : row[col.cedula]).replace(/\D/g, '');
-            if (ced.length < 5) continue;
-            var o = { cedula: ced, nombre: col.nombre != null ? String(row[col.nombre] || '').trim() : '' };
+            var nom = col.nombre != null ? String(row[col.nombre] || '').trim() : '';
+            if (ced.length < 5) { if (!nom || !/[a-z]{2,}\s+[a-z]{2,}/i.test(nom)) continue; ced = ''; }   // sin cédula: se busca por nombre al cargar
+            var o = { cedula: ced, nombre: nom };
             ADICIONALES.forEach(function (k) { o[k] = col[k] != null ? monto(row[col[k]]) : 0; });
             filas.push(o);
           }
@@ -4143,6 +4144,12 @@ var Servicio = (function () {
           var c = Empleados.parsearCedula(f.cedula), e = c.numero ? porNumero[c.numero] : null;
           if (!e) { var d = String(f.cedula).replace(/\D/g, ''); if (d.length === 9) e = porNumero[d.slice(0, 8).replace(/^0+/, '')] || null; }
           if (!e && f.nombre && porNombre[Empleados.normalizarNombre(f.nombre)]) { e = porNombre[Empleados.normalizarNombre(f.nombre)]; porNombreN++; }
+          if (!e && f.nombre) {
+            // nombre corto («ODALYS RODRIGUEZ»): cada palabra debe estar en el nombre completo de UN solo colaborador activo
+            var partes = Empleados.normalizarNombre(f.nombre).split(' ').filter(Boolean);
+            var cand = partes.length >= 2 ? todos.filter(function (x) { var t = String(x.nombreNorm || '').split(' '); return x.estado !== 'Inactivo' && partes.every(function (p) { return t.indexOf(p) !== -1; }); }) : [];
+            if (cand.length === 1) { e = cand[0]; porNombreN++; }
+          }
           if (!e) { noEncontrados.push({ cedula: String(f.cedula), nombre: f.nombre || '' }); return; }
           var clave = Empleados.claveCedula(e);
           if (usados[clave]) return; usados[clave] = true;
@@ -4828,7 +4835,7 @@ var Servicio = (function () {
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-10.1';
+var VERSION = '2026-12-10.2';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Servicio'];
 

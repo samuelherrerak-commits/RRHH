@@ -1938,6 +1938,12 @@
       var c = Empleados.parsearCedula(f.cedula), e = c.numero ? porNumero[c.numero] : null;
       if (!e) { var d = String(f.cedula).replace(/\D/g, ''); if (d.length === 9) e = porNumero[d.slice(0, 8).replace(/^0+/, '')] || null; }
       if (!e && f.nombre && porNombre[Empleados.normalizarNombre(f.nombre)]) { e = porNombre[Empleados.normalizarNombre(f.nombre)]; porNombreN++; }
+      if (!e && f.nombre) {
+        // nombre corto («ODALYS RODRIGUEZ»): cada palabra debe estar en el nombre completo de UN solo colaborador activo
+        var partes = Empleados.normalizarNombre(f.nombre).split(' ').filter(Boolean);
+        var cand = partes.length >= 2 ? todos.filter(function (x) { var t = String(x.nombreNorm || '').split(' '); return x.estado !== 'Inactivo' && partes.every(function (p) { return t.indexOf(p) !== -1; }); }) : [];
+        if (cand.length === 1) { e = cand[0]; porNombreN++; }
+      }
       if (!e) { noEncontrados.push({ cedula: String(f.cedula), nombre: f.nombre || '' }); return; }
       var clave = Empleados.claveCedula(e);
       if (usados[clave]) return; usados[clave] = true;
