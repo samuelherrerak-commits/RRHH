@@ -3597,7 +3597,11 @@ const repUI = { sel: ['cedula', 'nombre', 'empresa', 'departamento', 'puesto', '
 async function panelReportes(panel) {
   panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2>${esqueleto(2)}</section>`;
   const [r, rp] = await Promise.all([obtener('datosReporte', repUI.inactivos ? { inactivos: true } : {}), obtener('listarPlantillasReporte')]);
-  if (!r.ok) { panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)}</div></section>`; return; }
+  if (!r.ok) {
+    panel.innerHTML = `<section class="tarjeta"><h2>Reportes</h2><div class="error-msg">${esc(r.message)} <span class="suave">(${esc(r.code || '')})</span></div><div class="fila"><button class="btn" id="rp-reintentar">Reintentar</button></div></section>`;
+    panel.querySelector('#rp-reintentar').addEventListener('click', () => panelReportes(panel));
+    return;
+  }
   const { columnas, filas } = r.data, plantillas = rp.ok ? rp.data : [];
   const porId = Object.fromEntries(columnas.map((c) => [c.id, c]));
   repUI.sel = repUI.sel.filter((id) => porId[id]);

@@ -30,13 +30,16 @@ export async function llamar(action, datos = {}) {
   }
 }
 
+/** Consultas que en Google pueden tardar más (recorren a todo el personal): se les da más tiempo antes de rendirse. */
+const LENTAS = { datosReporte: 90000 };
+
 /** POST de texto plano al Web App (evita el preflight CORS). Siempre resuelve { ok, data } o { ok:false, code, message }. */
 async function llamarUnaVez(action, datos) {
   if (!LECTURAS_SET().has(action)) memoria.clear();
   const s = sesion.leer();
   const cuerpo = { action, api_token: CONFIG.API_TOKEN, ...(s && !('token' in datos) ? { token: s.token } : {}), ...datos };
   const control = new AbortController();
-  const reloj = setTimeout(() => control.abort(), CONFIG.TIMEOUT_MS);
+  const reloj = setTimeout(() => control.abort(), LENTAS[action] || CONFIG.TIMEOUT_MS);
   try {
     const r = await fetch(CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo), signal: control.signal });
     let j;
