@@ -2355,7 +2355,7 @@ function activarCargaOmega(panel) {
       await panelOmega(panel);
       if (x.data.noEncontrados.length || x.data.porNombre) {
         panel.querySelector('#previa-om').innerHTML = `<p class="${x.data.noEncontrados.length ? 'error-msg' : 'aviso'}">Cargados: ${x.data.cargados}${x.data.porNombre ? ` (${x.data.porNombre} por nombre)` : ''}.
-          ${x.data.noEncontrados.length ? `<br><b>${x.data.noEncontrados.length} no están en Empleados</b> y no se cargaron: ${x.data.noEncontrados.map((n) => esc(`${n.nombre || ''} (${n.cedula})`)).join(', ')}.` : ''}</p>`;
+          ${x.data.noEncontrados.length ? `<br><b>${x.data.noEncontrados.length} no están en Empleados</b> y no se cargaron: ${x.data.noEncontrados.map((n) => esc(`${n.nombre || ''} (${n.cedula || 'sin cédula'})`)).join(', ')}.` : ''}</p>`;
       }
     }));
   };

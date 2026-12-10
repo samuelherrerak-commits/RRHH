@@ -102,3 +102,9 @@ test('Quincena: vacaciones con pago que caen en esta quincena', () => {
 test('vacaciones con pago atrasadas (sin registrar) aparecen en la quincena abierta', () => {
   assert.ok('2026-11-2' < '2026-12-1' && '2026-12-2' < '2027-01-1' && O.quincenaDePagoVacaciones('2026-11-17') < '2026-12-1');
 });
+
+test('Beneficios Omega: las filas sin cédula se leen y se buscan por nombre', () => {
+  const m = [['Cédula', 'Nombre', 'Monto de complemento de alimentación aprobado'], [12345678, 'ANA PEREZ', 40], [null, 'ZORAYA PEREZ', 200], [null, null, 5], [null, 'Total', 999]];
+  const r = O.leerExcelBeneficios(m);
+  assert.deepEqual(r.filas.map((f) => [f.cedula, f.nombre, f.complemento]), [['12345678', 'ANA PEREZ', 40], ['', 'ZORAYA PEREZ', 200]]);
+});
