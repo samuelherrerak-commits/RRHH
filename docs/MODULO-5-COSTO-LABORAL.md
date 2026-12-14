@@ -40,3 +40,20 @@ Una fila por colaborador activo en nómina, con la cédula como llave. Todos los
 - Las cols. 34 y 60 se unifican en «Combo de alimentos».
 - Las comisiones se separan en Bs (18a) y en $ (18b).
 - Se agregan Estacionamiento (de la hoja 2) y el nivel del cargo.
+
+## Libro mensual (Excel con fórmulas)
+
+`costo/generar_excel.py` arma `Costo_Laboral_AAAA.xlsx` con una hoja por mes (ENERO, FEBRERO…). Cada fila es un colaborador; los datos que se cargan quedan como valores y todo lo demás es fórmula:
+
+- **Arriba de la hoja**: fecha de corte (último día del mes, C2) y tasa Bs/$ del mes (C3). La fila 4 suma las filas visibles; la fila 6 marca con 1/0 qué conceptos son salariales (sale de la hoja CONCEPTOS).
+- **Código** `GP-0001…`: del más antiguo al más reciente por fecha de ingreso (empate: cédula menor). El registro está en PERSONAL y no se reutiliza.
+- **Edad y antigüedad**: `DATEDIF` contra la fecha de corte; los meses de servicio son completos al cierre del mes (`DATEDIF(ingreso; corte+1; "m")`).
+- **Cobrado con impacto salarial**: `SUMAPRODUCTO` de la fila de banderas por los montos del mes.
+- **Alícuotas**: días que le corresponden ÷ 12 × lo cobrado con impacto salarial ÷ 30 (vacaciones y bono vacacional: 15 + 1 por año, tope 30; utilidades: 120).
+- **Aportes**: porcentaje × base (SALARIAL o REMUNERACION), ambos en PARAMETROS con nombre (`P_ivss`, `P_ivss_base`…).
+- **Útiles y juguetes**: hijos marcados SI en la hoja HIJOS × precio por hijo; `P_modoAnuales` decide si se prorratean (÷12) o van completos en su mes de pago.
+- **Renuncia y despido**: con lo cobrado con impacto salarial del mes, como en el motor.
+
+Los nombres escritos a mano en las listas (hijos, ayuda escolar) se cruzan con el CAC tolerando errores de tipeo; lo que no cruza queda sin cédula y resaltado en amarillo.
+
+Se verificó recalculando el libro con LibreOffice: las 4.152 cifras con fórmula de enero 2027 coinciden con `core/costo.js` (diferencia máxima de 2 centavos por redondeo).

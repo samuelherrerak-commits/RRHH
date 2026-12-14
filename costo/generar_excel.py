@@ -1,0 +1,598 @@
+"""Genera el libro de costo laboral con una hoja por mes, con fórmulas.
+
+Uso:
+  python3 -I costo/generar_excel.py --cac cac.json --hijos NINOS.xlsx --ayuda AE1.xlsx AE2.xlsx \
+      --anio 2027 --mes 1 --tasa 950 --variables 2026-11 --salida Costo_Laboral_2027.xlsx
+
+cac.json: hojas del Excel del CAC ya leídas (EMPLEADOS, OMEGA_BENEFICIOS, OMEGA_CONFIG, NOMINAS_ESPECIALES).
+Los datos de entrada quedan como valores; edad, antigüedad, alícuotas, aportes, liquidación y totales son fórmulas.
+"""
+import argparse, calendar, datetime, difflib, json, re, sys, unicodedata
+from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
+
+MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
+CARACAS = datetime.timezone(datetime.timedelta(hours=-4))
+
+# ---------------------------------------------------------------- parámetros
+PARAMETROS = [
+    ('diasMes', 30, 'Días del mes comercial'),
+    ('diasUtilidades', 120, 'Días de utilidades por año'),
+    ('vacBase', 15, 'Días de vacaciones al cumplir el primer año (hábiles)'),
+    ('vacMax', 30, 'Tope de días de vacaciones'),
+    ('bvBase', 15, 'Días de bono vacacional al cumplir el primer año'),
+    ('bvMax', 30, 'Tope de días de bono vacacional'),
+    ('prestMes', 5, 'Días de garantía de prestaciones por mes (15 por trimestre)'),
+    ('adicAnio', 2, 'Días adicionales de prestaciones por año, desde el segundo año'),
+    ('adicMax', 30, 'Tope de días adicionales por año'),
+    ('retroAnio', 30, 'Días por año para el retroactivo de la liquidación'),
+    ('combo', 20, 'Combo de alimentos: $ por persona al mes'),
+    ('precioUtiles', 35, 'Útiles escolares: $ por hijo al año'),
+    ('precioJuguete', 50, 'Juguetes: $ por hijo al año'),
+    ('modoAnuales', 'PRORRATEO', 'Útiles y juguetes: PRORRATEO (÷12 cada mes) o MES DE PAGO (completo en su mes)'),
+    ('mesUtiles', 9, 'Mes en que se pagan los útiles (si el modo es MES DE PAGO)'),
+    ('mesJuguetes', 12, 'Mes en que se pagan los juguetes (si el modo es MES DE PAGO)'),
+]
+APORTES = [  # clave, nombre, porcentaje, base, nota
+    ('ivss', 'IVSS', 0.12, 'SALARIAL', 'Porcentaje del manuscrito'),
+    ('inces', 'INCES', 0.02, 'SALARIAL', ''),
+    ('banavih', 'BANAVIH', 0.02, 'SALARIAL', ''),
+    ('pensiones', 'Ley de Pensiones', 0.09, 'REMUNERACION', 'La ley grava salario y bonificaciones'),
+    ('fona', 'FONA', 0.01, 'REMUNERACION', 'Por ley es sobre la utilidad de la empresa; aquí se reparte por nómina'),
+    ('ciencia', 'Ley de Ciencia (LOCTI)', 0.005, 'REMUNERACION', 'Por ley es sobre los ingresos brutos; aquí se reparte por nómina'),
+    ('deporte', 'Ley del Deporte', 0.01, 'REMUNERACION', 'Por ley es sobre la utilidad de la empresa; aquí se reparte por nómina'),
+]
+# conceptos de pago: clave, nombre, salarial por defecto
+CONCEPTOS = [
+    ('salario', 'Salario', 'SI'), ('cestaticket', 'Cestaticket', 'NO'), ('bonoEspecial', 'Bono especial', 'NO'),
+    ('complementoAlimentacion', 'Complemento alimentación', 'NO'), ('comisionesBs', 'Comisiones en Bs', 'SI'),
+    ('comisionesUsd', 'Comisiones en $', 'NO'), ('ayudaVehiculo', 'Ayuda uso de vehículo', 'NO'),
+    ('jornadaEspecial', 'Jornada especial', 'SI'), ('bonificacionTrimestral', 'Bonificación trimestral', 'SI'),
+    ('bonificacionAnual', 'Bonificación anual', 'SI'), ('estacionamiento', 'Estacionamiento', 'NO'),
+]
+
+# ---------------------------------------------------------------- columnas de la hoja del mes
+# (clave, col. del manuscrito, encabezado, tipo, formato, fórmula)
+#   tipo: D dato · V monto que se carga · F fórmula · B monto en Bs que se carga
+#   en la fórmula, {x} es la celda de la columna x en la misma fila; P_x es un parámetro con nombre
+F_SALARIAL = None  # se arma después: necesita las letras de las columnas
+COLUMNAS = [
+    ('codigo', '5', 'Código', 'D', '@', None),
+    ('cedula', '6', 'C.I.', 'D', '@', None),
+    ('nombre', '7', 'Nombre', 'D', '@', None),
+    ('empresa', '1', 'Empresa', 'D', '@', None),
+    ('localidad', '2', 'Localidad', 'D', '@', None),
+    ('direccion', '3', 'Dirección', 'D', '@', None),
+    ('gerencia', '4', 'Gerencia', 'D', '@', None),
+    ('cargo', '8', 'Cargo', 'D', '@', None),
+    ('nivel', '8b', 'Nivel del cargo', 'D', '@', None),
+    ('fechaIngreso', '9', 'Fecha de ingreso', 'D', 'DD/MM/YYYY', None),
+    ('sexo', '10', 'Sexo', 'D', '@', None),
+    ('meses', '', 'Meses de servicio', 'F', '0', 'IF({fechaIngreso}="","",DATEDIF({fechaIngreso},CORTE+1,"m"))'),
+    ('antiguedad', '11', 'Antigüedad (años)', 'F', '0.00', 'IF({meses}="","",{meses}/12)'),
+    ('fechaNacimiento', '12', 'Fecha de nacimiento', 'D', 'DD/MM/YYYY', None),
+    ('edad', '13', 'Edad', 'F', '0', 'IF({fechaNacimiento}="","",DATEDIF({fechaNacimiento},CORTE,"y"))'),
+    # remuneración del mes
+    ('salarioBs', '', 'Salario (Bs)', 'B', '#,##0.00', None),
+    ('salario', '14', 'Salario', 'F', 'M', 'IFERROR({salarioBs}/TASA,0)'),
+    ('cestaticket', '15', 'Cestaticket', 'V', 'M', None),
+    ('bonoEspecial', '16', 'Bono especial', 'V', 'M', None),
+    ('complementoAlimentacion', '17', 'Complemento alimentación', 'V', 'M', None),
+    ('comisionesBsBs', '', 'Comisiones (Bs)', 'B', '#,##0.00', None),
+    ('comisionesBs', '18a', 'Comisiones en Bs (en $)', 'F', 'M', 'IFERROR({comisionesBsBs}/TASA,0)'),
+    ('comisionesUsd', '18b', 'Comisiones en $', 'V', 'M', None),
+    ('ayudaVehiculo', '19', 'Ayuda uso de vehículo', 'V', 'M', None),
+    ('jornadaBs', '', 'Jornada especial (Bs)', 'B', '#,##0.00', None),
+    ('jornadaEspecial', '20', 'Jornada especial (en $)', 'F', 'M', 'IFERROR({jornadaBs}/TASA,0)'),
+    ('bonificacionTrimestral', '21', 'Bonificación trimestral', 'V', 'M', None),
+    ('bonificacionAnual', '53', 'Bonificación anual', 'V', 'M', None),
+    ('estacionamiento', '—', 'Estacionamiento', 'V', 'M', None),
+    ('salarial', '', 'Cobrado con impacto salarial', 'F', 'M', 'SALARIAL'),
+    ('remuneracionEmpleado', '30', 'Remuneración total empleado', 'F', 'M', 'REMUNERACION'),
+    # alícuotas
+    ('diasVacaciones', '', 'Días de vacaciones', 'F', '0', 'IF({meses}="",0,MIN(P_vacMax,P_vacBase+INT({meses}/12)))'),
+    ('diasBonoVacacional', '', 'Días de bono vacacional', 'F', '0', 'IF({meses}="",0,MIN(P_bvMax,P_bvBase+INT({meses}/12)))'),
+    ('alicVacaciones', '22', 'Alícuota vacaciones', 'F', 'M', '{diasVacaciones}/12*{salarial}/P_diasMes'),
+    ('alicBonoVacacional', '23', 'Alícuota bono vacacional', 'F', 'M', '{diasBonoVacacional}/12*{salarial}/P_diasMes'),
+    ('alicUtilidades', '25', 'Alícuota utilidades', 'F', 'M', 'P_diasUtilidades/12*{salarial}/P_diasMes'),
+    ('salarioIntegral', '24', 'Salario integral', 'F', 'M', '{salarial}+{alicBonoVacacional}+{alicUtilidades}'),
+    ('alicPrestaciones', '26', 'Alícuota prestaciones sociales', 'F', 'M',
+     '{salarioIntegral}/P_diasMes*(P_prestMes+IF(N({meses})>=24,MIN(P_adicMax,P_adicAnio*(INT({meses}/12)-1)),0)/12)'),
+    ('ivss', '27', 'IVSS', 'F', 'M', 'APORTE:ivss'),
+    ('inces', '28', 'INCES', 'F', 'M', 'APORTE:inces'),
+    ('banavih', '29', 'BANAVIH', 'F', 'M', 'APORTE:banavih'),
+    ('totalEmpresa', '31', 'Remuneración total empresa', 'F', 'M',
+     '{remuneracionEmpleado}+{alicVacaciones}+{alicBonoVacacional}+{alicUtilidades}+{alicPrestaciones}+{ivss}+{inces}+{banavih}'),
+    # beneficios
+    ('polizaSaludGerentes', '32', 'Póliza de salud gerentes', 'V', 'M', None),
+    ('polizaVehiculoGerentes', '33', 'Póliza de vehículo gerentes', 'V', 'M', None),
+    ('comboAlimentos', '34', 'Combo de alimentos', 'F', 'M', 'P_combo'),
+    ('beca', '35', 'Beca colaborador', 'V', 'M', None),
+    ('ayudaEscolar', '36', 'Ayuda escolar', 'V', 'M', None),
+    ('hijosUtiles', '', 'Hijos con útiles', 'F', '0', 'COUNTIFS(HIJOS!$A:$A,{cedula},HIJOS!$I:$I,"SI")'),
+    ('utilesEscolares', '37', 'Útiles escolares', 'F', 'M', 'ANUAL:{hijosUtiles}*P_precioUtiles:P_mesUtiles'),
+    ('hijosJuguete', '', 'Hijos con juguete', 'F', '0', 'COUNTIFS(HIJOS!$A:$A,{cedula},HIJOS!$J:$J,"SI")'),
+    ('juguetes', '38', 'Juguetes', 'F', 'M', 'ANUAL:{hijosJuguete}*P_precioJuguete:P_mesJuguetes'),
+    ('bonoAniosServicio', '39', 'Bono años de servicio', 'V', 'M', None),
+    ('formacion', '40', 'Formación', 'V', 'M', None),
+    ('uniformes', '41', 'Uniformes', 'V', 'M', None),
+    ('botasSeguridad', '42', 'Botas de seguridad', 'V', 'M', None),
+    ('examenMedico', '43', 'Examen médico anual', 'V', 'M', None),
+    ('fiestaInfantil', '44', 'Fiesta infantil', 'V', 'M', None),
+    ('diaMadre', '45', 'Día de la Madre', 'V', 'M', None),
+    ('inicioNavidad', '46', 'Día inicio de la Navidad', 'V', 'M', None),
+    ('almuerzoNavideno', '47', 'Almuerzo navideño', 'V', 'M', None),
+    ('almuerzoGerencial', '48', 'Almuerzo gerencial', 'V', 'M', None),
+    ('polizaSalud', '55', 'Póliza de salud', 'V', 'M', None),
+    # aportes de ley
+    ('pensiones', '56', 'Ley de Pensiones', 'F', 'M', 'APORTE:pensiones'),
+    ('fona', '57', 'FONA', 'F', 'M', 'APORTE:fona'),
+    ('ciencia', '58', 'Ley de Ciencia (LOCTI)', 'F', 'M', 'APORTE:ciencia'),
+    ('deporte', '59', 'Ley del Deporte', 'F', 'M', 'APORTE:deporte'),
+    # liquidación estimada al cierre del mes
+    ('prestacionesRetro', '', 'Prestaciones (retroactivo)', 'F', 'M',
+     'P_retroAnio*(INT(N({meses})/12)+IF(MOD(N({meses}),12)>6,1,0))*{salarioIntegral}/P_diasMes'),
+    ('costoRenuncia', '49', 'Costo renuncia', 'F', 'M',
+     '{prestacionesRetro}+({diasVacaciones}+{diasBonoVacacional})*MOD(N({meses}),12)/12*{salarial}/P_diasMes'
+     '+IF({fechaIngreso}="",0,P_diasUtilidades*DATEDIF(MAX({fechaIngreso},DATE(YEAR(CORTE),1,1)),CORTE+1,"m")/12*{salarial}/P_diasMes)'),
+    ('costoDespido', '50', 'Costo despido', 'F', 'M', '{costoRenuncia}+{prestacionesRetro}'),
+    ('liquidacion', '51', 'Liquidación', 'V', 'M', None),
+    ('complementoLiquidacion', '52', 'Complemento liquidación', 'V', 'M', None),
+    # totales
+    ('totalBeneficios', '', 'Total beneficios', 'F', 'M', 'SUMA:polizaSaludGerentes..polizaSalud'),
+    ('totalLeyes', '', 'Total aportes de ley', 'F', 'M', '{pensiones}+{fona}+{ciencia}+{deporte}'),
+    ('costoTotal', '', 'COSTO TOTAL DEL MES', 'F', 'M', '{totalEmpresa}+{totalBeneficios}+{totalLeyes}'),
+]
+REMUNERACION = ['salario', 'cestaticket', 'bonoEspecial', 'complementoAlimentacion', 'comisionesBs', 'comisionesUsd', 'ayudaVehiculo',
+                'jornadaEspecial', 'bonificacionTrimestral', 'bonificacionAnual', 'estacionamiento']
+
+FILA_NUM, FILA_FLAG, FILA_CAB, FILA_TOT, FILA0 = 5, 6, 7, 4, 8
+
+AZUL, GRIS, NARANJA, VERDE = '1F4E79', '595959', 'C55A11', '375623'
+FILL = {k: PatternFill('solid', fgColor=v) for k, v in {'D': AZUL, 'V': NARANJA, 'B': NARANJA, 'F': GRIS}.items()}
+BLANCO = Font(bold=True, color='FFFFFF')
+FORMATO_M = '#,##0.00'
+
+
+def norm(s):
+    s = unicodedata.normalize('NFKD', str(s or '')).encode('ascii', 'ignore').decode().upper().replace('.', '')
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def sim(a, b):
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+class Cruce:
+    """Encuentra al colaborador del CAC a partir de un nombre escrito a mano (corto, con errores o con más nombres)."""
+
+    def __init__(self, emps):
+        self.emps = [(e, norm(e['nombre']).split()) for e in emps]
+
+    def buscar(self, nombre, empresa=None):
+        t = norm(nombre).split()
+        if len(t) == 1:   # solo el nombre de pila: vale si hay una sola persona con ese nombre en la empresa
+            uno = [e for e, et in self.emps if t[0] in et and (not empresa or e['empresaDetalle'] == empresa)]
+            return (uno[0], 'aproximado (solo el nombre)') if len(uno) == 1 else (None, 'no está en el CAC')
+        cand = []
+        for e, et in self.emps:
+            corto, largo = (t, et) if len(t) <= len(et) else (et, t)
+            if len(corto) < 2:
+                continue
+            sc = sorted(max(sim(a, b) for b in largo) for a in corto)
+            # todos los nombres del más corto aparecen en el otro; con 4 o más se tolera uno distinto
+            ok = sc[0] >= 0.75 or (len(corto) >= 4 and sc[1] >= 0.9)
+            if ok:
+                puntaje = sum(sc) / len(sc) if sc[0] >= 0.75 else sum(sc[1:]) / (len(sc) - 1) - 0.01
+                cand.append((puntaje, e))
+        cand.sort(key=lambda x: -x[0])
+        if empresa:
+            cand = [x for x in cand if x[1]['empresaDetalle'] == empresa] or cand
+        if not cand:
+            return None, 'no está en el CAC'
+        if len(cand) > 1 and cand[0][0] - cand[1][0] < 0.03:
+            return None, 'varios posibles: ' + ', '.join(x[1]['nombre'] for x in cand[:3])
+        return cand[0][1], 'exacto' if cand[0][0] >= 0.999 else 'aproximado'
+
+
+def fecha(v):
+    if v in (None, ''):
+        return None
+    if isinstance(v, (datetime.date, datetime.datetime)):
+        return datetime.date(v.year, v.month, v.day)
+    m = re.match(r'^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$', str(v).strip())
+    if m:
+        return datetime.date(int(m[3]), int(m[2]), int(m[1]))
+    m = re.match(r'^(\d{4})-(\d{2})-(\d{2})', str(v).strip())
+    return datetime.date(int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def mes_de(n):
+    v = n.get('fechaPago') or n.get('solicitada')
+    if v in (None, ''):
+        return ''
+    try:
+        x = float(v)
+        if x > 1e11:
+            d = datetime.datetime.fromtimestamp(x / 1000, CARACAS)
+            return '%04d-%02d' % (d.year, d.month)
+    except (TypeError, ValueError):
+        pass
+    f = fecha(v)
+    if f:
+        return '%04d-%02d' % (f.year, f.month)
+    m = re.match(r'^\w{3} (\w{3}) \d{2} (\d{4})', str(v))
+    meses = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    return '%s-%02d' % (m[2], meses.index(m[1]) + 1) if m and m[1] in meses else ''
+
+
+def variables_bs(nominas, mes):
+    """Comisiones en Bs y jornadas especiales del mes, por clave, en Bs (sin canceladas ni rechazadas)."""
+    out = {}
+    for n in nominas:
+        t = str(n.get('concepto') or '').lower()
+        tipo = 'comisionesBsBs' if 'comisi' in t else 'jornadaBs' if 'jornada' in t else None
+        if not tipo or re.search('CANCELADA|RECHAZADA', str(n.get('estado') or ''), re.I) or mes_de(n) != mes:
+            continue
+        if re.search(r'\$|usd', str(n.get('moneda') or 'Bs'), re.I):
+            continue
+        items = n.get('items') or []
+        if isinstance(items, str):
+            items = json.loads(items)
+        for it in items:
+            k = str(it.get('clave') or '')
+            out.setdefault(k, {}).setdefault(tipo, 0)
+            out[k][tipo] += float(it.get('monto') or 0)
+    return out
+
+
+def leer_hijos(ruta, cruce):
+    wb = load_workbook(ruta, data_only=True)
+    ws = wb['HIJOS']
+    filas = list(ws.iter_rows(values_only=True))
+    cab = [norm(x) for x in filas[0]]
+    i = {k: cab.index(k) for k in ['EMPRESA', 'LOCALIDAD', 'TRABAJADOR', 'HIJO', 'FECHA DE NACIMIENTO', 'GENERO', 'NIVEL DE EDUCACION', 'KIT UTILES', 'JUGUETE']}
+    vistos, out = {}, []
+    for r in filas[1:]:
+        trab = r[i['TRABAJADOR']]
+        if not trab:
+            continue
+        emp = 'AIV' if 'AUSTRAL' in norm(r[i['EMPRESA']]) else 'PCA'
+        if (trab, emp) not in vistos:
+            vistos[(trab, emp)] = cruce.buscar(trab, emp)
+        e, como = vistos[(trab, emp)]
+        out.append({
+            'cedula': e['clave'] if e else '', 'trabajadorCAC': e['nombre'] if e else '', 'trabajador': str(trab).strip(),
+            'empresa': r[i['EMPRESA']], 'localidad': r[i['LOCALIDAD']], 'hijo': (r[i['HIJO']] or '').strip() if isinstance(r[i['HIJO']], str) else r[i['HIJO']],
+            'nacimiento': fecha(r[i['FECHA DE NACIMIENTO']]), 'genero': r[i['GENERO']], 'kit': r[i['KIT UTILES']] or r[i['NIVEL DE EDUCACION']],
+            'utiles': 'SI' if r[i['KIT UTILES']] else 'NO', 'juguete': 'SI' if str(r[i['JUGUETE']] or '').strip().lower() == 'juguete' else 'NO',
+            'cruce': como,
+        })
+    return out
+
+
+def leer_ayuda(rutas, cruce):
+    out = []
+    for ruta in rutas:
+        ws = load_workbook(ruta, data_only=True).active
+        cab = None
+        for r in ws.iter_rows(values_only=True):
+            if cab is None:
+                if r and any(norm(x) == 'EMPLEADO BENEFICIARIO' for x in r):
+                    cab = [norm(x) for x in r]
+                continue
+            fila = dict(zip(cab, r))
+            nombre, monto = fila.get('EMPLEADO BENEFICIARIO'), fila.get('MONTO APROBADO $')
+            if not nombre or not isinstance(monto, (int, float)):
+                if fila.get('SOCIEDAD') and str(fila.get('SOCIEDAD')).strip().upper().startswith('FORMA'):
+                    break
+                continue
+            emp = 'AIV' if 'AUSTRAL' in norm(fila.get('SOCIEDAD')) else 'PCA'
+            e, como = cruce.buscar(nombre, emp)
+            out.append({'cedula': e['clave'] if e else '', 'trabajadorCAC': e['nombre'] if e else '', 'trabajador': str(nombre).strip(),
+                        'empresa': fila.get('SOCIEDAD'), 'colegio': (fila.get('CODIGO') or '').strip() if isinstance(fila.get('CODIGO'), str) else fila.get('CODIGO'),
+                        'monto': monto, 'cruce': como, 'origen': ruta.split('/')[-1]})
+    return out
+
+
+def construir(args):
+    cac = json.load(open(args.cac))
+    emps = [e for e in cac['empleados'] if e.get('estado') == 'Activo' and str(e.get('fueraNomina')) != 'true']
+    for e in emps:
+        e['clave'] = str(e.get('cedulaLetra') or 'V') + str(e['cedulaNumero'])
+    cruce = Cruce(emps)
+    razon = {}
+    for k, v in (cac.get('razonSocial') or {}).items():
+        p = (str(v or k).split() or [k])[0]
+        razon[k] = p[:1].upper() + p[1:].lower()
+    benef = {str(b['clave']): b for b in cac.get('beneficios', [])}
+    cesta = float((cac.get('omegaConfig') or {}).get('cestaticket') or 0)
+    variables = variables_bs(cac.get('nominasEspeciales', []), args.variables)
+    hijos = leer_hijos(args.hijos, cruce) if args.hijos else []
+    ayuda = leer_ayuda(args.ayuda or [], cruce)
+    ayuda_por = {}
+    for a in ayuda:
+        if a['cedula']:
+            ayuda_por[a['cedula']] = ayuda_por.get(a['cedula'], 0) + a['monto']
+    becas = {}
+    for b in args.beca or []:
+        nombre, monto = b.rsplit('=', 1)
+        e, _ = cruce.buscar(nombre)
+        if not e:
+            sys.exit('Beca: no encuentro a ' + nombre)
+        becas[e['clave']] = float(monto)
+
+    # código: del más antiguo al más reciente (empate: cédula)
+    def orden(e):
+        f = fecha(e.get('fechaIngreso')) or datetime.date(9999, 1, 1)
+        return (f, int(re.sub(r'\D', '', str(e['cedulaNumero'])) or 0))
+    emps.sort(key=orden)
+    for i, e in enumerate(emps, 1):
+        e['codigo'] = 'GP-%04d' % i
+
+    wb = Workbook()
+    hoja_leeme(wb.active, args)
+    hoja_parametros(wb.create_sheet('PARAMETROS'))
+    hoja_conceptos(wb.create_sheet('CONCEPTOS'))
+    hoja_personal(wb.create_sheet('PERSONAL'), emps, razon)
+    hoja_mes(wb.create_sheet(MESES[args.mes - 1]), emps, razon, benef, cesta, variables, ayuda_por, becas, args)
+    hoja_hijos(wb.create_sheet('HIJOS'), hijos)
+    hoja_ayuda(wb.create_sheet('AYUDA_ESCOLAR'), ayuda)
+    for i, (clave, *_rest) in enumerate(PARAMETROS):
+        wb.defined_names['P_' + clave] = DefinedName('P_' + clave, attr_text='PARAMETROS!$B$%d' % (i + 3))
+    fila0 = len(PARAMETROS) + 6
+    for j, (clave, *_rest) in enumerate(APORTES):
+        wb.defined_names['P_' + clave] = DefinedName('P_' + clave, attr_text='PARAMETROS!$C$%d' % (fila0 + j))
+        wb.defined_names['P_' + clave + '_base'] = DefinedName('P_' + clave + '_base', attr_text='PARAMETROS!$D$%d' % (fila0 + j))
+    wb.move_sheet(MESES[args.mes - 1], offset=-3)
+    wb.active = 1
+    wb.save(args.salida)
+    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas}
+
+
+def cabecera(ws, fila, valores, relleno=None):
+    for j, v in enumerate(valores, 1):
+        c = ws.cell(fila, j, v)
+        c.font = BLANCO
+        c.fill = relleno[j - 1] if isinstance(relleno, list) else (relleno or FILL['D'])
+        c.alignment = Alignment(wrap_text=True, vertical='center')
+
+
+def hoja_leeme(ws, args):
+    ws.title = 'LEEME'
+    t = [
+        'COSTO LABORAL · una hoja por mes · montos en dólares',
+        '',
+        'Cómo está armado',
+        '· Cada hoja de mes (ENERO, FEBRERO…) tiene una fila por colaborador. Arriba están la fecha de corte (último día del mes) y la tasa Bs/$ de ese mes.',
+        '· Encabezado azul = dato del colaborador · naranja = monto que se carga · gris = fórmula (no se escribe encima).',
+        '· La fila 6 dice, para cada concepto de pago, si es salarial (1) o no (0). Sale de la hoja CONCEPTOS: ahí se cambia el SI/NO.',
+        '· «Cobrado con impacto salarial» = suma de los conceptos del mes marcados SI.',
+        '· Alícuotas: días que le corresponden según su fecha de ingreso ÷ 12 × lo cobrado con impacto salarial ÷ 30.',
+        '  Vacaciones y bono vacacional: 15 días + 1 por año cumplido, hasta 30. Utilidades: 120 ÷ 12 × lo cobrado con impacto salarial ÷ 30.',
+        '· Salario integral = lo cobrado con impacto salarial + alícuota de bono vacacional + alícuota de utilidades.',
+        '· Prestaciones del mes = salario integral ÷ 30 × (5 días + días adicionales del año ÷ 12).',
+        '· Aportes (IVSS, INCES, BANAVIH, Pensiones, FONA, Ciencia, Deporte) = porcentaje × base, ambos en PARAMETROS.',
+        '· Renuncia = 30 días × años (fracción de más de 6 meses cuenta como año) × integral diario + vacaciones y bono vacacional fraccionados',
+        '  + utilidades fraccionadas del año, todo con lo cobrado con impacto salarial del mes. Despido = renuncia + indemnización (igual a las prestaciones).',
+        '· Útiles y juguetes salen de la hoja HIJOS (columna SI/NO) × precio por hijo de PARAMETROS.',
+        '',
+        'Para hacer el mes siguiente',
+        '1. Copia la hoja del mes (clic derecho → Mover o copiar → Crear una copia) y ponle el nombre del mes.',
+        '2. Cambia la fecha de corte (C2) y la tasa (C3). Edad, antigüedad, días, alícuotas, aportes y liquidación se recalculan solos.',
+        '3. Actualiza los montos naranja de ese mes. A un ingreso nuevo dale el código siguiente de PERSONAL.',
+        '',
+        'De dónde salieron los datos de %s %d' % (MESES[args.mes - 1].lower(), args.anio),
+        '· Colaboradores, salario en Bs, cestaticket, complemento, vehículo, bono y comisiones en $: CAC.',
+        '· Comisiones en Bs y jornadas especiales: nóminas especiales del CAC de %s (último mes completo), como estimado: reemplázalas con lo real.' % args.variables,
+        '· Ayuda escolar: solicitudes de pago de diciembre 2026 (Prosein y Austral). Combo de alimentos: $20 a todos. Beca: Samuel Herrera $100.',
+        '· Hijos: lista de Prosein y Austral con útiles y juguetes. Los padres que no se encontraron en el CAC quedan sin cédula en HIJOS.',
+        '· Código GP: del más antiguo al más reciente según la fecha de ingreso; si dos ingresaron el mismo día, va primero la cédula menor.',
+    ]
+    for x in t:
+        ws.append([x])
+    ws['A1'].font = Font(bold=True, size=14)
+    for r in (3, 17, 22):
+        ws.cell(r, 1).font = Font(bold=True)
+    ws.column_dimensions['A'].width = 150
+
+
+def hoja_parametros(ws):
+    ws.append(['PARÁMETROS GENERALES'])
+    ws['A1'].font = Font(bold=True, size=12)
+    cabecera(ws, 2, ['Parámetro', 'Valor', 'Descripción'], [FILL['D'], PatternFill('solid', fgColor=VERDE), FILL['D']])
+    for clave, valor, desc in PARAMETROS:
+        ws.append([clave, valor, desc])
+    dv = DataValidation(type='list', formula1='"PRORRATEO,MES DE PAGO"')
+    ws.add_data_validation(dv)
+    dv.add('B%d' % (3 + [p[0] for p in PARAMETROS].index('modoAnuales')))
+    f0 = len(PARAMETROS) + 4
+    ws.cell(f0, 1, 'APORTES DE LEY').font = Font(bold=True, size=12)
+    cabecera(ws, f0 + 1, ['Clave', 'Aporte', 'Porcentaje', 'Base', 'Nota'], [FILL['D'], FILL['D'], PatternFill('solid', fgColor=VERDE), PatternFill('solid', fgColor=VERDE), FILL['D']])
+    for j, (clave, nombre, pct, base, nota) in enumerate(APORTES):
+        r = f0 + 2 + j
+        for k, v in enumerate([clave, nombre, pct, base, nota], 1):
+            ws.cell(r, k, v)
+        ws.cell(r, 3).number_format = '0.0%'
+    dv2 = DataValidation(type='list', formula1='"SALARIAL,REMUNERACION"')
+    ws.add_data_validation(dv2)
+    dv2.add('D%d:D%d' % (f0 + 2, f0 + 1 + len(APORTES)))
+    ws.cell(f0 + 2 + len(APORTES), 1, 'Base SALARIAL = lo cobrado con impacto salarial · REMUNERACION = remuneración total del empleado').font = Font(italic=True)
+    for k, w in zip('ABCDE', [18, 22, 12, 16, 80]):
+        ws.column_dimensions[k].width = w
+
+
+def hoja_conceptos(ws):
+    ws.append(['CONCEPTOS DE PAGO · ¿tienen impacto salarial?'])
+    ws['A1'].font = Font(bold=True, size=12)
+    cabecera(ws, 2, ['Clave', 'Concepto', 'Salarial (SI/NO)'], [FILL['D'], FILL['D'], PatternFill('solid', fgColor=VERDE)])
+    for clave, nombre, s in CONCEPTOS:
+        ws.append([clave, nombre, s])
+    dv = DataValidation(type='list', formula1='"SI,NO"')
+    ws.add_data_validation(dv)
+    dv.add('C3:C%d' % (2 + len(CONCEPTOS)))
+    for k, w in zip('ABC', [26, 30, 16]):
+        ws.column_dimensions[k].width = w
+
+
+def hoja_personal(ws, emps, razon):
+    ws.append(['REGISTRO DE CÓDIGOS · un código por persona, no se reutiliza'])
+    ws['A1'].font = Font(bold=True, size=12)
+    cabecera(ws, 2, ['Código', 'C.I.', 'Nombre', 'Empresa', 'Fecha de ingreso', 'Estado'])
+    for e in emps:
+        ws.append([e['codigo'], e['clave'], e['nombre'], razon.get(e['empresaDetalle'], e['empresaDetalle']), fecha(e.get('fechaIngreso')), 'Activo'])
+        ws.cell(ws.max_row, 5).number_format = 'DD/MM/YYYY'
+    for k, w in zip('ABCDEF', [10, 12, 42, 12, 14, 10]):
+        ws.column_dimensions[k].width = w
+    ws.freeze_panes = 'A3'
+    ws.auto_filter.ref = 'A2:F%d' % ws.max_row
+
+
+def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args):
+    letra = {c[0]: get_column_letter(j) for j, c in enumerate(COLUMNAS, 1)}
+    ultimo = calendar.monthrange(args.anio, args.mes)[1]
+    ws['A1'] = 'COSTO LABORAL · %s %d' % (MESES[args.mes - 1], args.anio)
+    ws['A1'].font = Font(bold=True, size=14)
+    ws['A2'], ws['C2'] = 'Fecha de corte', datetime.date(args.anio, args.mes, ultimo)
+    ws['A3'], ws['C3'] = 'Tasa Bs/$', args.tasa
+    ws['C2'].number_format = 'DD/MM/YYYY'
+    for c in ('C2', 'C3'):
+        ws[c].fill = PatternFill('solid', fgColor='FCE4D6')
+        ws[c].font = Font(bold=True)
+    n = len(emps)
+    fin = FILA0 + n - 1
+    flags = '$%s$%d:$%s$%d' % (letra['salario'], FILA_FLAG, letra['estacionamiento'], FILA_FLAG)
+
+    def formula(clave, plantilla, r):
+        if plantilla == 'SALARIAL':
+            return '=SUMPRODUCT(%s,%s%d:%s%d)' % (flags, letra['salario'], r, letra['estacionamiento'], r)
+        if plantilla == 'REMUNERACION':
+            return '=' + '+'.join('%s%d' % (letra[k], r) for k in REMUNERACION)
+        if plantilla.startswith('APORTE:'):
+            a = plantilla[7:]
+            return '=IF(P_%s_base="SALARIAL",%s%d,%s%d)*P_%s' % (a, letra['salarial'], r, letra['remuneracionEmpleado'], r, a)
+        if plantilla.startswith('SUMA:'):   # suma los montos ($) entre dos columnas, sin las de cantidades
+            a, b = plantilla[5:].split('..')
+            claves = [c[0] for c in COLUMNAS]
+            tramo = [c for c in COLUMNAS[claves.index(a):claves.index(b) + 1] if c[4] == 'M']
+            return '=' + '+'.join('%s%d' % (letra[c[0]], r) for c in tramo)
+        if plantilla.startswith('ANUAL:'):
+            monto, mes = plantilla[6:].rsplit(':', 1)
+            monto = re.sub(r'\{(\w+)\}', lambda m: '%s%d' % (letra[m[1]], r), monto)
+            return '=IF(P_modoAnuales="PRORRATEO",%s/12,IF(MONTH($C$2)=%s,%s,0))' % (monto, mes, monto)
+        f = re.sub(r'\{(\w+)\}', lambda m: '%s%d' % (letra[m[1]], r), plantilla)
+        return '=' + f.replace('CORTE', '$C$2').replace('TASA', '$C$3')
+
+    # fila de totales (SUBTOTAL respeta los filtros), números del manuscrito, banderas salariales y encabezados
+    ws.cell(FILA_TOT, 1, 'TOTAL (filas visibles)').font = Font(bold=True)
+    for j, (clave, num, cab, tipo, fmt, plantilla) in enumerate(COLUMNAS, 1):
+        L = get_column_letter(j)
+        if fmt == 'M' or tipo == 'B':
+            c = ws.cell(FILA_TOT, j, '=SUBTOTAL(9,%s%d:%s%d)' % (L, FILA0, L, fin))
+            c.number_format = FORMATO_M
+            c.font = Font(bold=True)
+        ws.cell(FILA_NUM, j, num).alignment = Alignment(horizontal='center')
+        ws.cell(FILA_NUM, j).font = Font(color='808080', size=9)
+        if clave in REMUNERACION:
+            fila_c = 3 + [x[0] for x in CONCEPTOS].index(clave)
+            c = ws.cell(FILA_FLAG, j, '=IF(CONCEPTOS!$C$%d="SI",1,0)' % fila_c)
+            c.alignment = Alignment(horizontal='center')
+            c.fill = PatternFill('solid', fgColor='E2EFDA')
+    ws.cell(FILA_FLAG, 1, '¿Salarial? (1 = sí, sale de CONCEPTOS)').font = Font(italic=True, color='808080')
+    cabecera(ws, FILA_CAB, [c[2] for c in COLUMNAS], [FILL[c[3]] for c in COLUMNAS])
+    ws.row_dimensions[FILA_CAB].height = 48
+
+    for i, e in enumerate(emps):
+        r = FILA0 + i
+        k = e['clave']
+        b = benef.get(k, {})
+        v = variables.get(k, {})
+        num = lambda x: float(x) if x not in (None, '') else 0.0
+        datos = {
+            'codigo': e['codigo'], 'cedula': k, 'nombre': e['nombre'], 'empresa': razon.get(e['empresaDetalle'], e['empresaDetalle']),
+            'localidad': e.get('organizacion') or '', 'direccion': None, 'gerencia': e.get('departamento') or '', 'cargo': e.get('puesto') or '',
+            'nivel': None, 'fechaIngreso': fecha(e.get('fechaIngreso')), 'sexo': e.get('genero') or '', 'fechaNacimiento': fecha(e.get('fechaNacimiento')),
+            'salarioBs': num(e.get('salarioMensual')) if e.get('salarioMensual') not in (None, '') else None,
+            'cestaticket': cesta, 'bonoEspecial': num(b.get('bono')), 'complementoAlimentacion': num(b.get('complemento')),
+            'comisionesBsBs': round(v.get('comisionesBsBs', 0), 2), 'comisionesUsd': num(b.get('comisiones')), 'ayudaVehiculo': num(b.get('vehiculo')),
+            'jornadaBs': round(v.get('jornadaBs', 0), 2), 'beca': becas.get(k, 0), 'ayudaEscolar': ayuda_por.get(k, 0),
+        }
+        for j, (clave, num_, cab, tipo, fmt, plantilla) in enumerate(COLUMNAS, 1):
+            if tipo == 'F':
+                c = ws.cell(r, j, formula(clave, plantilla, r))
+            else:
+                val = datos.get(clave)
+                if val is None and tipo in ('V', 'B'):
+                    val = 0
+                c = ws.cell(r, j, val)
+            c.number_format = FORMATO_M if fmt == 'M' else fmt
+
+    # formato
+    anchos = {'codigo': 9, 'cedula': 11, 'nombre': 36, 'empresa': 10, 'localidad': 22, 'gerencia': 24, 'cargo': 30, 'sexo': 10}
+    for j, c in enumerate(COLUMNAS, 1):
+        ws.column_dimensions[get_column_letter(j)].width = anchos.get(c[0], 13)
+    ws.freeze_panes = '%s%d' % (letra['empresa'], FILA0)
+    ws.auto_filter.ref = 'A%d:%s%d' % (FILA_CAB, get_column_letter(len(COLUMNAS)), fin)
+    ws.conditional_formatting.add('A%d:%s%d' % (FILA0, get_column_letter(len(COLUMNAS)), fin),
+                                  FormulaRule(formula=['MOD(ROW(),2)=0'], fill=PatternFill('solid', fgColor='F7F7F7')))
+    gris = Side(style='thin', color='BFBFBF')
+    for j in range(1, len(COLUMNAS) + 1):
+        ws.cell(FILA_CAB, j).border = Border(bottom=gris)
+    L = letra['costoTotal']
+    for r in (FILA_TOT, FILA_CAB):
+        ws['%s%d' % (L, r)].font = Font(bold=True, color='FFFFFF' if r == FILA_CAB else '000000', size=12 if r == FILA_TOT else 11)
+    ws['%s%d' % (letra['comisionesBsBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
+    ws['%s%d' % (letra['jornadaBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
+
+
+def hoja_hijos(ws, hijos):
+    ws.append(['C.I. trabajador', 'Trabajador (CAC)', 'Trabajador (en la lista)', 'Empresa', 'Localidad', 'Hijo', 'Fecha de nacimiento', 'Nivel / kit', 'Útiles (SI/NO)', 'Juguete (SI/NO)', 'Cruce con el CAC'])
+    cabecera(ws, 1, [c.value for c in ws[1]], [FILL['D']] * 8 + [PatternFill('solid', fgColor=VERDE)] * 2 + [FILL['D']])
+    for h in hijos:
+        ws.append([h['cedula'], h['trabajadorCAC'], h['trabajador'], h['empresa'], h['localidad'], h['hijo'], h['nacimiento'], h['kit'], h['utiles'], h['juguete'], h['cruce']])
+        ws.cell(ws.max_row, 7).number_format = 'DD/MM/YYYY'
+        if not h['cedula']:
+            for j in range(1, 12):
+                ws.cell(ws.max_row, j).fill = PatternFill('solid', fgColor='FFF2CC')
+    dv = DataValidation(type='list', formula1='"SI,NO"')
+    ws.add_data_validation(dv)
+    dv.add('I2:J1000')
+    for k, w in zip('ABCDEFGHIJK', [12, 34, 30, 22, 18, 28, 13, 14, 10, 10, 40]):
+        ws.column_dimensions[k].width = w
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = 'A1:K%d' % ws.max_row
+
+
+def hoja_ayuda(ws, ayuda):
+    ws.append(['C.I. trabajador', 'Trabajador (CAC)', 'Trabajador (en la solicitud)', 'Empresa', 'Colegio', 'Mensualidad $', 'Cruce con el CAC', 'Archivo'])
+    cabecera(ws, 1, [c.value for c in ws[1]])
+    for a in ayuda:
+        ws.append([a['cedula'], a['trabajadorCAC'], a['trabajador'], a['empresa'], a['colegio'], a['monto'], a['cruce'], a['origen']])
+        ws.cell(ws.max_row, 6).number_format = FORMATO_M
+    for k, w in zip('ABCDEFGH', [12, 34, 26, 30, 40, 14, 18, 60]):
+        ws.column_dimensions[k].width = w
+    ws.freeze_panes = 'A2'
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--cac', required=True)
+    ap.add_argument('--hijos')
+    ap.add_argument('--ayuda', nargs='*')
+    ap.add_argument('--beca', nargs='*', help='"NOMBRE=monto"')
+    ap.add_argument('--anio', type=int, required=True)
+    ap.add_argument('--mes', type=int, required=True)
+    ap.add_argument('--tasa', type=float, required=True)
+    ap.add_argument('--variables', required=True, help='mes AAAA-MM de las nóminas especiales')
+    ap.add_argument('--salida', required=True)
+    ap.add_argument('--resumen', help='escribe un JSON con el cruce de nombres')
+    a = ap.parse_args()
+    r = construir(a)
+    if a.resumen:
+        json.dump({'hijos': r['hijos'], 'ayuda': r['ayuda'], 'codigos': [(e['codigo'], e['clave'], e['nombre'], e.get('fechaIngreso')) for e in r['emps']], 'becas': r['becas']},
+                  open(a.resumen, 'w'), ensure_ascii=False, default=str, indent=1)

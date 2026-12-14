@@ -389,8 +389,8 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
     m('polizaSaludGerentes', '32', 'Póliza de salud gerentes', 'BENEFICIO', 'NO', 'ANUAL', 'GERENTES', 'Configuración (monto anual por gerente) o carga manual'),
     m('polizaVehiculoGerentes', '33', 'Póliza de vehículo gerentes', 'BENEFICIO', 'NO', 'ANUAL', 'GERENTES', 'Configuración (monto anual por gerente) o carga manual'),
     m('comboAlimentos', '34', 'Combo de alimentos', 'BENEFICIO', 'NO', 'MENSUAL', 'TODOS', 'Configuración o carga manual'),
-    m('beca', '35', 'Beca colaborador', 'BENEFICIO', 'NO', 'ANUAL'),
-    m('ayudaEscolar', '36', 'Ayuda escolar', 'BENEFICIO', 'NO', 'ANUAL'),
+    m('beca', '35', 'Beca colaborador', 'BENEFICIO', 'NO', 'MENSUAL'),
+    m('ayudaEscolar', '36', 'Ayuda escolar', 'BENEFICIO', 'NO', 'MENSUAL'),
     m('utilesEscolares', '37', 'Útiles escolares', 'BENEFICIO', 'NO', 'ANUAL'),
     m('juguetes', '38', 'Juguetes', 'BENEFICIO', 'NO', 'ANUAL'),
     m('bonoAniosServicio', '39', 'Bono años de servicio', 'BENEFICIO', 'NO', 'ANUAL'),
@@ -489,6 +489,11 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
     return Math.max(0, meses);
   }
 
+  function diaSiguiente(f) {
+    var d = new Date(Date.UTC(f.y, f.m - 1, f.d + 1));
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+
   function aplica(concepto, persona, p) {
     if (concepto.aplicaA === 'TODOS') return true;
     if (concepto.aplicaA === 'GERENTES') return String(persona.cargo || '').toLowerCase().indexOf(String(p.palabraGerente).toLowerCase()) !== -1;
@@ -512,7 +517,9 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
     fila.clave = persona.clave || persona.cedula;
 
     var corte = Calculo.aFecha(p.fechaCorte), ingreso = Calculo.aFecha(persona.fechaIngreso), nac = Calculo.aFecha(persona.fechaNacimiento);
-    var mesesServicio = corte && ingreso ? mesesEntre(ingreso, corte) : 0;
+    // Meses completos al cierre de la fecha de corte (igual que DATEDIF(ingreso; corte + 1; "m") en el Excel)
+    var corte1 = corte ? diaSiguiente(corte) : null;
+    var mesesServicio = corte1 && ingreso ? mesesEntre(ingreso, corte1) : 0;
     var anios = Math.floor(mesesServicio / 12);
     fila.antiguedad = r2(mesesServicio / 12);
     fila.edad = corte && nac ? Math.floor(mesesEntre(nac, corte) / 12) : '';
@@ -568,7 +575,9 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
     // Liquidación estimada a la fecha de corte (no entra en el costo mensual)
     var aniosLiq = anios + (mesesServicio % 12 > 6 ? 1 : 0);
     var prestaciones = p.diasRetroactivoPorAnio * aniosLiq * integralDiario;
-    var mesesAniv = mesesServicio % 12, mesesAnio = corte ? corte.m - 1 + (ingreso && ingreso.y === corte.y ? -(ingreso.m - 1) : 0) : 0;
+    var inicioAnio = corte ? { y: corte.y, m: 1, d: 1 } : null;
+    var desde = ingreso && inicioAnio && (ingreso.y > inicioAnio.y || (ingreso.y === inicioAnio.y && (ingreso.m > 1 || ingreso.d > 1))) ? ingreso : inicioAnio;
+    var mesesAniv = mesesServicio % 12, mesesAnio = corte1 && desde ? mesesEntre(desde, corte1) : 0;
     var fraccionadas = (diasVac + diasBV) * mesesAniv / 12 * diario + p.diasUtilidades * Math.max(0, mesesAnio) / 12 * diario;
     fila.costoRenuncia = r2(prestaciones + fraccionadas);
     fila.costoDespido = r2(prestaciones * 2 + fraccionadas);
