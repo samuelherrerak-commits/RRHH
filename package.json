@@ -6,7 +6,8 @@
     "test": "node --test tests/*.test.js",
     "sync": "mkdir -p web/core && cp core/calculo.js core/empleados.js core/constancia.js core/vacaciones.js core/recibos.js core/planificacion.js core/omega.js core/comisiones.js core/perfil.js web/core/",
     "build:gas": "node scripts/build-gas.js",
-    "dev:gas": "node dev/server.js --gas"
+    "dev:gas": "node dev/server.js --gas",
+    "build:costo": "node scripts/build-costo.js"
   },
   "engines": {
     "node": ">=18"
