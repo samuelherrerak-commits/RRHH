@@ -132,24 +132,44 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .interruptor button[aria-pressed="true"] { background: var(--acento); color: #fff; }
 .columnas-sel { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; }
 .oculto { display: none !important; }
+
+header select#selMes { font-weight: 600; }
+.sim { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .sim { grid-template-columns: 1fr; } }
+.sim .controles { position: sticky; top: 120px; max-height: calc(100vh - 140px); overflow: auto; }
+.sim .controles h3:first-of-type { margin-top: 4px; }
+.campo { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
+.campo input[type=number], .campo input[type=text], .campo select { width: 120px; border: 1px solid var(--borde); background: var(--surface-1); border-radius: 6px; padding: 3px 6px; }
+.campo.ancho { grid-template-columns: 1fr; }
+.campo.ancho select, .campo.ancho input { width: 100%; }
+.ayuda { color: var(--text-secondary); font-size: 12px; margin: 2px 0 6px; }
+.sube { color: var(--critico); } .baja { color: var(--s6); }
+.kpi .comp { display: flex; gap: 10px; font-size: 12px; color: var(--text-secondary); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.comparar svg { display: block; width: 100%; height: auto; }
+.preset { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.preset button { border: 1px solid var(--borde); background: var(--surface-1); border-radius: 14px; padding: 2px 10px; font-size: 12px; }
+.preset button:hover { border-color: var(--acento); color: var(--acento); }
 </style>
 </head>
 <body>
 <header>
   <h1>Costo laboral</h1>
+  <select id="selMes" aria-label="Mes" class="oculto"></select>
   <span class="info" id="info"></span>
   <div class="acciones">
     <div class="segmento" role="group" aria-label="Período">
       <button data-periodo="mes" aria-pressed="true">Mensual</button><button data-periodo="anio" aria-pressed="false">Anual</button>
     </div>
     <button class="btn" id="btnExportar">Exportar CSV</button>
-    <button class="btn primario" id="btnCargar">Cargar archivos</button>
-    <input type="file" id="archivo" accept=".xlsx,.json" multiple hidden>
+    <button class="btn primario" id="btnCargar">Cargar libro</button>
+    <input type="file" id="archivo" accept=".xlsx,.json" hidden>
   </div>
 </header>
 <nav class="pestanas" role="tablist">
   <button role="tab" data-tab="resumen" aria-selected="true">Resumen</button>
   <button role="tab" data-tab="analisis" aria-selected="false">Análisis</button>
+  <button role="tab" data-tab="simulador" aria-selected="false">Simulador</button>
+  <button role="tab" data-tab="meses" aria-selected="false">Mes a mes</button>
   <button role="tab" data-tab="colaboradores" aria-selected="false">Colaboradores</button>
   <button role="tab" data-tab="configuracion" aria-selected="false">Configuración</button>
 </nav>
@@ -763,7 +783,7 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 
   /**
    * Lee un .xlsx. buf: ArrayBuffer. hojas: nombres a leer (omitido = todas).
-   * Devuelve { nombresHojas: [...], hojas: { NOMBRE: [ {col: valor} ] } }.
+   * Devuelve { nombresHojas: [...], hojas: { NOMBRE: [ {col: valor} ] }, crudas: { NOMBRE: [ [valor, ...] ] } }.
    */
   async function leerExcel(buf, hojas) {
     var zip = abrirZip(buf);
@@ -797,7 +817,7 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
       estilosFecha.push(FORMATOS_FECHA[id] != null || !!propios[id]);
     });
 
-    var salida = { nombresHojas: lista.map(function (x) { return x.nombre; }), hojas: {} };
+    var salida = { nombresHojas: lista.map(function (x) { return x.nombre; }), hojas: {}, crudas: {} };
     for (var h = 0; h < lista.length; h++) {
       if (hojas && hojas.indexOf(lista[h].nombre) === -1) continue;
       var xml = await leer(lista[h].ruta), filas = [];
@@ -822,6 +842,7 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
         });
         filas.push(celdas);
       });
+      salida.crudas[lista[h].nombre] = filas;   // filas tal cual (para hojas con el encabezado más abajo)
       var cab = (filas[0] || []).map(function (x) { return x == null ? '' : String(x).trim(); });
       salida.hojas[lista[h].nombre] = filas.slice(1).filter(function (f) {
         return f.some(function (x) { return x !== null && x !== undefined && x !== ''; });
@@ -839,14 +860,227 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 
 </script>
 <script>
+/* costo/libro.js */
+/* ==========================================================
+   Libro mensual de costo laboral (Costo_Laboral_AAAA.xlsx) → filas
+   calculadas con core/costo.js, y escenarios «¿qué pasa si…?».
+   Funciones puras: reciben lo que devuelve LectorXlsx.leerExcel.
+   ========================================================== */
+(function (raiz) {
+  'use strict';
+
+  function dependencia(r, n) { return new Proxy({}, { get: function (_, k) { return r[n][k]; } }); }
+  var enNode = typeof require === 'function' && typeof module !== 'undefined';
+  var Costo = enNode ? require('../core/costo.js') : dependencia(raiz, 'Costo');
+  var Calculo = enNode ? require('../core/calculo.js') : dependencia(raiz, 'Calculo');
+
+  var MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+
+  /* Encabezados de la hoja del mes que son datos que se cargan (lo demás es fórmula y se recalcula aquí). */
+  var ENTRADAS = {
+    'Código': 'codigo', 'C.I.': 'cedula', 'Nombre': 'nombre', 'Empresa': 'empresa', 'Localidad': 'localidad', 'Dirección': 'direccion',
+    'Gerencia': 'gerencia', 'Cargo': 'cargo', 'Nivel del cargo': 'nivel', 'Fecha de ingreso': 'fechaIngreso', 'Sexo': 'sexo',
+    'Fecha de nacimiento': 'fechaNacimiento',
+    'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Complemento alimentación': 'complementoAlimentacion',
+    'Comisiones (Bs)': 'comisionesBsBs', 'Comisiones en $': 'comisionesUsd', 'Ayuda uso de vehículo': 'ayudaVehiculo', 'Jornada especial (Bs)': 'jornadaBs',
+    'Bonificación trimestral': 'bonificacionTrimestral', 'Bonificación anual': 'bonificacionAnual', 'Estacionamiento': 'estacionamiento',
+    'Póliza de salud gerentes': 'polizaSaludGerentes', 'Póliza de vehículo gerentes': 'polizaVehiculoGerentes', 'Beca colaborador': 'beca',
+    'Ayuda escolar': 'ayudaEscolar', 'Bono años de servicio': 'bonoAniosServicio', 'Formación': 'formacion', 'Uniformes': 'uniformes',
+    'Botas de seguridad': 'botasSeguridad', 'Examen médico anual': 'examenMedico', 'Fiesta infantil': 'fiestaInfantil', 'Día de la Madre': 'diaMadre',
+    'Día inicio de la Navidad': 'inicioNavidad', 'Almuerzo navideño': 'almuerzoNavideno', 'Almuerzo gerencial': 'almuerzoGerencial',
+    'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
+  };
+  var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento'];
+  var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial' };
+
+  /* PARAMETROS del libro → parámetros del motor */
+  var PARAM_MOTOR = {
+    diasMes: 'diasPorMes', diasUtilidades: 'diasUtilidades', vacBase: 'vacacionesBase', vacMax: 'vacacionesMaximo',
+    bvBase: 'bonoVacacionalBase', bvMax: 'bonoVacacionalMaximo', prestMes: 'diasPrestacionesMes', adicAnio: 'diasAdicionalesPorAnio',
+    adicMax: 'diasAdicionalesMaximo', retroAnio: 'diasRetroactivoPorAnio',
+  };
+  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11 };
+
+  function num(v) { var n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
+  function texto(v) { return v == null ? '' : String(v).trim(); }
+  function normal(s) { return texto(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase(); }
+
+  /**
+   * libro: resultado de LectorXlsx.leerExcel (con «crudas»).
+   * Devuelve { meses: [{ nombre, numero, anio, corte, tasa, entradas: [{ persona, montos }] }], parametros, libro (precios y modo), salariales, aportes, hijos }.
+   */
+  function leerLibro(libro) {
+    var crudas = libro.crudas || {};
+    var info = { meses: [], parametros: {}, libro: Object.assign({}, PARAM_LIBRO), salariales: {}, aportes: {}, hijos: {}, avisos: [] };
+
+    (crudas.PARAMETROS || []).forEach(function (f) {
+      var k = texto(f[0]);
+      if (PARAM_MOTOR[k] && f[1] !== '' && f[1] != null) info.parametros[PARAM_MOTOR[k]] = num(f[1]);
+      else if (k in PARAM_LIBRO && f[1] !== '' && f[1] != null) info.libro[k] = typeof PARAM_LIBRO[k] === 'number' ? num(f[1]) : texto(f[1]).toUpperCase();
+      else if (Costo.CONCEPTOS.some(function (c) { return c.tipo === 'PORCENTAJE' && c.clave === k; }) && f[2] !== '' && f[2] != null) {
+        info.aportes[k] = { valor: num(f[2]), base: /REMUN/i.test(texto(f[3])) ? 'REMUNERACION' : 'SALARIAL' };
+      }
+    });
+    (crudas.CONCEPTOS || []).forEach(function (f) {
+      var k = texto(f[0]);
+      if (Costo.CONCEPTOS.some(function (c) { return c.clave === k; }) && /^(SI|SÍ|NO)$/i.test(texto(f[2]))) info.salariales[k] = /^S/i.test(texto(f[2])) ? 'SI' : 'NO';
+    });
+    ((libro.hojas || {}).HIJOS || []).forEach(function (h) {
+      var k = texto(h['C.I. trabajador']); if (!k) return;
+      var x = info.hijos[k] = info.hijos[k] || { utiles: 0, juguetes: 0, total: 0 };
+      x.total++;
+      if (/^S/i.test(texto(h['Útiles (SI/NO)']))) x.utiles++;
+      if (/^S/i.test(texto(h['Juguete (SI/NO)']))) x.juguetes++;
+    });
+
+    (libro.nombresHojas || Object.keys(crudas)).forEach(function (nombre) {
+      var n = MESES.indexOf(normal(nombre).split(/\s+/)[0]);
+      if (n === -1 || !crudas[nombre]) return;
+      var filas = crudas[nombre], corte = null, tasa = 0, cab = -1;
+      for (var i = 0; i < Math.min(filas.length, 20); i++) {
+        var f = filas[i] || [], et = normal(f[0]);
+        if (et.indexOf('FECHA DE CORTE') === 0) corte = Calculo.aFecha(f[2]);
+        if (et.indexOf('TASA') === 0) tasa = num(f[2]);
+        if (f.indexOf('C.I.') !== -1 && f.indexOf('Nombre') !== -1) { cab = i; break; }
+      }
+      if (cab === -1) { info.avisos.push('La hoja ' + nombre + ' no tiene la fila de encabezados (C.I., Nombre…).'); return; }
+      if (!corte) { info.avisos.push('La hoja ' + nombre + ' no tiene la fecha de corte en C2.'); return; }
+      var col = {};
+      filas[cab].forEach(function (h, j) { if (ENTRADAS[texto(h)] && !(ENTRADAS[texto(h)] in col)) col[ENTRADAS[texto(h)]] = j; });
+      var entradas = [];
+      for (var r = cab + 1; r < filas.length; r++) {
+        var fila = filas[r] || [];
+        var ced = texto(fila[col.cedula]);
+        if (!ced) continue;
+        var persona = {}, montos = {};
+        PERSONA.forEach(function (k) { persona[k] = col[k] == null ? '' : texto(fila[col[k]]); });
+        persona.clave = ced;
+        Object.keys(col).forEach(function (k) { if (PERSONA.indexOf(k) === -1) montos[k] = num(fila[col[k]]); });
+        entradas.push({ persona: persona, montos: montos });
+      }
+      info.meses.push({ nombre: MESES[n].charAt(0) + MESES[n].slice(1).toLowerCase(), numero: n + 1, anio: corte.y,
+        corte: corte.y + '-' + ('0' + corte.m).slice(-2) + '-' + ('0' + corte.d).slice(-2), tasa: tasa, entradas: entradas });
+    });
+    info.meses.sort(function (a, b) { return a.anio - b.anio || a.numero - b.numero; });
+    return info;
+  }
+
+  /** Conceptos del motor para un mes del libro: todo es lo pagado en el mes (MENSUAL), con el SI/NO y los aportes del libro. */
+  function conceptosDelLibro(info, esc) {
+    esc = esc || {};
+    return Costo.normalizarConceptos(Costo.CONCEPTOS.map(function (c) {
+      if (c.tipo === 'PORCENTAJE') {
+        var a = info.aportes[c.clave] || {}, ov = (esc.aportes || {})[c.clave];
+        return { clave: c.clave, valor: ov != null && ov !== '' ? num(ov) : (a.valor != null ? a.valor : c.valor), base: a.base || c.base };
+      }
+      var s = (esc.salariales || {})[c.clave] || info.salariales[c.clave] || c.salarial;
+      return { clave: c.clave, periodicidad: 'MENSUAL', valor: 0, aplicaA: 'INDIVIDUAL', salarial: s };
+    }));
+  }
+
+  /** Montos en $ del mes para el motor (convierte Bs con la tasa y agrega combo, útiles y juguetes según PARAMETROS). */
+  function montosDelMes(entrada, mes, info, tasa) {
+    var m = {}, lb = info.libro, x = entrada.montos;
+    Object.keys(x).forEach(function (k) {
+      if (EN_BS[k]) m[EN_BS[k]] = tasa ? x[k] / tasa : 0;
+      else m[k] = x[k];
+    });
+    m.comboAlimentos = lb.combo;
+    var h = info.hijos[entrada.persona.clave] || { utiles: 0, juguetes: 0 };
+    var anual = function (monto, mesPago) { return lb.modoAnuales === 'PRORRATEO' ? monto / 12 : (mes.numero === mesPago ? monto : 0); };
+    m.utilesEscolares = anual(h.utiles * lb.precioUtiles, lb.mesUtiles);
+    m.juguetes = anual(h.juguetes * lb.precioJuguete, lb.mesJuguetes);
+    return m;
+  }
+
+  function completar(f, conceptos) {
+    var s = 0, ns = 0;
+    conceptos.forEach(function (k) {
+      if (k.tipo === 'MONTO' && k.grupo === 'REMUNERACION') { if (k.salarial === 'SI') s += f[k.clave]; else ns += f[k.clave]; }
+    });
+    f.remSalarial = s; f.remNoSalarial = ns;
+    f.alicuotas = f.alicVacaciones + f.alicBonoVacacional + f.alicUtilidades + f.alicPrestaciones;
+    f.parafiscales = f.ivss + f.inces + f.banavih;
+    return f;
+  }
+
+  /** Filas calculadas de un mes del libro, sin cambios. */
+  function calcularMes(info, mes) { return simular(info, mes, null).escenario; }
+
+  /**
+   * Escenario «¿qué pasa si…?» sobre un mes. esc (todo opcional):
+   *   alcance: [claves] a las que se aplican aumento, monto fijo y bono (vacío o null = todos)
+   *   aumento: { pct: 10, sobre: 'salario' | 'salarial' | 'complemento' | 'remuneracion' }
+   *   montoFijo: { concepto: 'complementoAlimentacion', monto: 20 }   ($ por persona al mes)
+   *   tasa: Bs por $ (reemplaza la del mes)
+   *   salariales: { concepto: 'SI' | 'NO' } · aportes: { ivss: 0.09 }
+   *   egresos: { claves: [...], tipo: 'renuncia' | 'despido' }
+   *   ingresos: [{ cantidad, empresa, gerencia, cargo, salarioBs, complemento, cestaticket }]
+   * Devuelve { base, escenario, egresados, costoUnico }.
+   */
+  function simular(info, mes, esc) {
+    var p = Object.assign({}, info.parametros, { fechaCorte: mes.corte, tasa: mes.tasa });
+    var cBase = conceptosDelLibro(info), base = mes.entradas.map(function (e) {
+      return completar(Costo.calcularColaborador(e.persona, montosDelMes(e, mes, info, mes.tasa), cBase, p), cBase);
+    });
+    if (!esc) return { base: base, escenario: base, egresados: [], costoUnico: 0 };
+
+    var cEsc = conceptosDelLibro(info, esc), tasa = num(esc.tasa) > 0 ? num(esc.tasa) : mes.tasa;
+    var pEsc = Object.assign({}, p, { tasa: tasa });
+    var alcance = esc.alcance && esc.alcance.length ? new Set(esc.alcance) : null;
+    var fuera = new Set((esc.egresos && esc.egresos.claves) || []);
+    var salarial = {}; cEsc.forEach(function (k) { salarial[k.clave] = k.salarial === 'SI' && k.grupo === 'REMUNERACION'; });
+    var remun = Costo.CONCEPTOS.filter(function (k) { return k.grupo === 'REMUNERACION'; }).map(function (k) { return k.clave; });
+
+    var entradas = mes.entradas.filter(function (e) { return !fuera.has(e.persona.clave); });
+    (esc.ingresos || []).forEach(function (g, gi) {
+      for (var i = 0; i < Math.max(0, Math.floor(num(g.cantidad))); i++) {
+        entradas.push({
+          persona: { clave: 'NUEVO-' + (gi + 1) + '-' + (i + 1), cedula: 'NUEVO-' + (gi + 1) + '-' + (i + 1), codigo: '(nuevo)', nombre: 'Ingreso simulado ' + (gi + 1) + '.' + (i + 1),
+            empresa: g.empresa || '(simulado)', localidad: g.localidad || '(simulado)', gerencia: g.gerencia || '(simulado)', cargo: g.cargo || '(simulado)',
+            direccion: '', nivel: '', sexo: '', fechaIngreso: mes.corte, fechaNacimiento: '', simulado: true },
+          montos: { salarioBs: num(g.salarioBs), complementoAlimentacion: num(g.complemento), cestaticket: g.cestaticket === '' || g.cestaticket == null ? 40 : num(g.cestaticket) },
+        });
+      }
+    });
+
+    var escenario = entradas.map(function (e) {
+      var m = montosDelMes(e, mes, info, tasa);
+      if (!alcance || alcance.has(e.persona.clave)) {
+        var a = esc.aumento || {}, f = 1 + num(a.pct) / 100;
+        if (num(a.pct)) {
+          var cuales = a.sobre === 'complemento' ? ['complementoAlimentacion'] : a.sobre === 'salarial' ? remun.filter(function (k) { return salarial[k]; })
+            : a.sobre === 'remuneracion' ? remun : ['salario'];
+          cuales.forEach(function (k) { if (m[k]) m[k] *= f; });
+        }
+        var mf = esc.montoFijo || {};
+        if (mf.concepto && num(mf.monto)) m[mf.concepto] = (m[mf.concepto] || 0) + num(mf.monto);
+      }
+      var fila = completar(Costo.calcularColaborador(e.persona, m, cEsc, pEsc), cEsc);
+      if (e.persona.simulado) fila.simulado = true;
+      return fila;
+    });
+
+    var egresados = base.filter(function (f) { return fuera.has(f.clave); });
+    var tipo = esc.egresos && esc.egresos.tipo === 'despido' ? 'costoDespido' : 'costoRenuncia';
+    var costoUnico = egresados.reduce(function (s, f) { return s + f[tipo]; }, 0);
+    return { base: base, escenario: escenario, egresados: egresados, costoUnico: Calculo.redondear2(costoUnico) };
+  }
+
+  var api = { MESES: MESES, ENTRADAS: ENTRADAS, leerLibro: leerLibro, conceptosDelLibro: conceptosDelLibro, montosDelMes: montosDelMes, calcularMes: calcularMes, simular: simular };
+  if (enNode && module.exports) module.exports = api;
+  else raiz.Libro = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
 'use strict';
 /* ==========================================================
-   Dashboard de costo laboral. El cálculo es core/costo.js (el mismo
-   del CAC); los datos se leen del Excel del CAC y se guardan solo
-   en este navegador (localStorage).
+   Dashboard de costo laboral. Lee el libro mensual (Costo_Laboral_AAAA.xlsx:
+   una hoja por mes, PARAMETROS, CONCEPTOS e HIJOS) y lo recalcula con
+   core/costo.js. Los datos se guardan solo en este navegador (localStorage).
    ========================================================== */
-var CLAVE_DATOS = 'costoLaboral.datos.v1', CLAVE_CONFIG = 'costoLaboral.config.v1', CLAVE_VISTA = 'costoLaboral.vista.v1';
-var HOJAS_CAC = ['EMPLEADOS', 'OMEGA_BENEFICIOS', 'OMEGA_CONFIG', 'NOMINAS_ESPECIALES', 'OMEGA_QUINCENAS'];
+var CLAVE_DATOS = 'costoLaboral.libro.v2', CLAVE_CONFIG = 'costoLaboral.ajustes.v2', CLAVE_VISTA = 'costoLaboral.vista.v2';
 
 var DIMENSIONES = [
   { clave: 'empresa', nombre: 'Empresa' }, { clave: 'localidad', nombre: 'Localidad' }, { clave: 'direccion', nombre: 'Dirección' },
@@ -864,11 +1098,12 @@ var COMPOSICION = [
 ];
 var NIVELES = { salarioIntegral: 1, salarioNormal: 1, costoRenuncia: 1, costoDespido: 1 };   // no se multiplican por 12 en «Anual»
 
+function simVacio() { return { alcance: [], aumento: { pct: 0, sobre: 'salario' }, montoFijo: { concepto: 'complementoAlimentacion', monto: 0 }, tasa: '', salariales: {}, aportes: {}, egresos: { claves: [], tipo: 'renuncia' }, ingresos: [], dim: 'gerencia' }; }
 var est = {
-  datos: null, config: { conceptos: [], parametros: {} }, filas: [], faltantes: [], conceptos: [], parametros: {},
+  datos: null, config: { salariales: {}, aportes: {} }, filas: [], conceptos: [], parametros: {}, mes: '', sim: simVacio(), simRes: null,
   filtros: {}, busqueda: '', periodo: 'mes', tab: 'resumen', dimRanking: 'gerencia', metRanking: 'costoMensual',
   pivot: { filas: 'gerencia', columnas: 'empresa', metrica: 'costoMensual', agregado: 'suma' },
-  columnas: ['cedula', 'nombre', 'empresa', 'gerencia', 'cargo', 'antiguedad', 'remuneracionEmpleado', 'totalEmpresa', 'costoMensual'],
+  columnas: ['codigo', 'cedula', 'nombre', 'empresa', 'gerencia', 'cargo', 'antiguedad', 'remuneracionEmpleado', 'totalEmpresa', 'costoMensual'],
   orden: { clave: 'costoMensual', desc: true },
 };
 
@@ -913,105 +1148,79 @@ function val(f, clave) { return (Number(f[clave]) || 0) * factor(clave); }
 function suma(fs, clave) { var s = 0; for (var i = 0; i < fs.length; i++) s += Number(fs[i][clave]) || 0; return s * factor(clave); }
 function etiquetaPeriodo() { return est.periodo === 'anio' ? 'anual' : 'mensual'; }
 
-/* ---------- carga de archivos ---------- */
-function abreviarEmpresa(razon, codigo) {
-  var p = String(razon || '').trim().split(/\s+/)[0] || codigo;
-  return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
-}
-
+/* ---------- carga del libro ---------- */
 async function cargarArchivos(lista) {
-  var mensajes = [];
-  for (var i = 0; i < lista.length; i++) {
-    var f = lista[i];
-    try {
-      if (/\.json$/i.test(f.name)) {
-        var cfg = JSON.parse(await f.text());
-        est.config = { conceptos: cfg.conceptos || [], parametros: cfg.parametros || {} };
-        guardar(CLAVE_CONFIG, est.config); mensajes.push('configuración de ' + f.name); continue;
-      }
-      var buf = await f.arrayBuffer();
-      var libro = await LectorXlsx.leerExcel(buf, HOJAS_CAC.concat(['DATOS_MANUALES', 'CONCEPTOS', 'PARAMETROS']));
-      var h = libro.hojas, cargado = [];
-      if (h.EMPLEADOS) {
-        var cfgO = {}; (h.OMEGA_CONFIG || []).forEach(function (x) { cfgO[x.clave] = x.valor; });
-        var razon = {};
-        Object.keys(cfgO).forEach(function (k) { var r = /^razonSocial_(.+)$/.exec(k); if (r) razon[r[1]] = abreviarEmpresa(cfgO[k], r[1]); });
-        var quincenas = (h.OMEGA_QUINCENAS || []).map(function (q) { return { id: String(q.id), mes: String(q.mes), quincena: Number(q.quincena), tasa: Number(q.tasa) }; })
-          .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
-        var CAMPOS_EMP = ['cedulaLetra', 'cedulaNumero', 'nombre', 'organizacion', 'departamento', 'puesto', 'estado', 'fechaIngreso', 'empresaDetalle', 'salarioMensual', 'genero', 'fueraNomina', 'fechaNacimiento'];
-        est.datos = Object.assign({}, est.datos || {}, {
-          archivoCAC: f.name, cargadoCAC: new Date().toISOString(),
-          empleados: h.EMPLEADOS.filter(function (e) { return e.estado === 'Activo'; }).map(function (e) { var o = {}; CAMPOS_EMP.forEach(function (k) { o[k] = e[k]; }); return o; }),
-          beneficios: (h.OMEGA_BENEFICIOS || []).map(function (b) { return { clave: b.clave, complemento: b.complemento, vehiculo: b.vehiculo, bono: b.bono, comisiones: b.comisiones }; }),
-          nominasEspeciales: (h.NOMINAS_ESPECIALES || []).map(function (x) { return { concepto: x.concepto, moneda: x.moneda, fechaPago: x.fechaPago, solicitada: x.solicitada, estado: x.estado, items: x.items }; }),
-          omegaConfig: { cestaticket: cfgO.cestaticket }, razonSocial: razon, quincenas: quincenas,
-        });
-        // tasa de la última quincena y último mes con las dos quincenas, salvo que ya se hayan fijado a mano
-        var ult = quincenas[quincenas.length - 1], completos = quincenas.filter(function (q) { return q.quincena === 2; });
-        est.datos.detectado = { tasa: ult ? ult.tasa : '', mesReferencia: completos.length ? completos[completos.length - 1].mes : (ult ? ult.mes : '') };
-        cargado.push(est.datos.empleados.length + ' colaboradores activos del CAC');
-      }
-      if (h.DATOS_MANUALES) {
-        est.datos = Object.assign({}, est.datos || {}, {
-          archivoManual: f.name,
-          datos: h.DATOS_MANUALES.map(function (x) { var o = Object.assign({}, x); delete o.nombre; return o; }).filter(function (x) { return Object.keys(x).length > 1; }),
-        });
-        cargado.push('datos manuales');
-      }
-      // CONCEPTOS y PARAMETROS solo de Costo_Laboral.xlsx (el Excel del CAC tiene otra hoja PARAMETROS, la de prestaciones).
-      // Tasa, mes de referencia y fecha de corte quedan automáticos: se fijan a mano en Configuración.
-      if (!h.EMPLEADOS && h.CONCEPTOS && h.CONCEPTOS.length) { est.config.conceptos = h.CONCEPTOS; cargado.push('conceptos'); }
-      if (!h.EMPLEADOS && h.PARAMETROS && h.PARAMETROS.length) {
-        var p = Object.assign({}, est.config.parametros);
-        h.PARAMETROS.forEach(function (x) { if (x.clave in Costo.PARAMETROS && ['tasa', 'mesReferencia', 'fechaCorte'].indexOf(x.clave) === -1 && x.valor !== '') p[x.clave] = x.valor; });
-        est.config.parametros = p; cargado.push('parámetros');
-      }
-      if (!cargado.length) throw new Error('no tiene las hojas EMPLEADOS ni DATOS_MANUALES');
-      mensajes.push(f.name + ': ' + cargado.join(', '));
-    } catch (e) {
-      mensajes.push(f.name + ': ' + e.message);
+  var f = lista[0]; if (!f) return;
+  try {
+    if (/\.json$/i.test(f.name)) {
+      var cfg = JSON.parse(await f.text());
+      est.config = { salariales: cfg.salariales || {}, aportes: cfg.aportes || {} };
+      guardar(CLAVE_CONFIG, est.config); recalcular(); render(); avisar('Ajustes cargados de ' + f.name); return;
     }
+    var libro = await LectorXlsx.leerExcel(await f.arrayBuffer());
+    var info = Libro.leerLibro(libro);
+    if (!info.meses.length) throw new Error(libro.hojas.EMPLEADOS ? 'es el Excel del CAC. Carga el libro de costo laboral (Costo_Laboral_AAAA.xlsx), que tiene una hoja por mes.' : 'no tiene ninguna hoja de mes (ENERO, FEBRERO…).');
+    info.archivo = f.name; info.cargado = new Date().toISOString();
+    est.datos = info;
+    var ultimo = info.meses[info.meses.length - 1];
+    if (!info.meses.some(function (m) { return idMes(m) === est.mes; })) est.mes = idMes(ultimo);
+    guardar(CLAVE_DATOS, est.datos);
+    recalcular(); render();
+    avisar(f.name + ': ' + info.meses.map(function (m) { return m.nombre + ' ' + m.anio + ' (' + m.entradas.length + ')'; }).join(', ') + (info.avisos.length ? ' · ' + info.avisos.join(' ') : ''));
+  } catch (e) {
+    avisar(f.name + ': ' + e.message);
   }
-  if (est.datos) guardar(CLAVE_DATOS, est.datos);
-  guardar(CLAVE_CONFIG, est.config);
-  recalcular(); render();
-  avisar('Cargado · ' + mensajes.join(' · '));
 }
 
 /* ---------- cálculo ---------- */
-function parametrosEfectivos() {
-  var det = (est.datos && est.datos.detectado) || {};
-  return Object.assign({ tasa: det.tasa, mesReferencia: det.mesReferencia, fechaCorte: hoyISO() }, est.config.parametros);
+function idMes(m) { return m.anio + '-' + ('0' + m.numero).slice(-2); }
+function mesActual() {
+  var ms = (est.datos && est.datos.meses) || [];
+  return ms.find(function (m) { return idMes(m) === est.mes; }) || ms[ms.length - 1] || null;
+}
+/* El libro con los ajustes de Configuración (SI/NO y porcentajes) encima */
+function infoAjustada() {
+  var d = est.datos, c = est.config;
+  return Object.assign({}, d, { salariales: Object.assign({}, d.salariales, c.salariales), aportes: Object.assign({}, d.aportes, Object.keys(c.aportes).reduce(function (o, k) {
+    o[k] = Object.assign({}, d.aportes[k] || {}, c.aportes[k]); return o;
+  }, {})) });
 }
 function rango(v, cortes, nombres) { for (var i = 0; i < cortes.length; i++) if (v < cortes[i]) return nombres[i]; return nombres[nombres.length - 1]; }
-
-function recalcular() {
-  if (!est.datos || !est.datos.empleados) { est.filas = []; return; }
-  var r = Costo.armarBase(est.datos, est.config.conceptos, parametrosEfectivos());
-  est.conceptos = r.conceptos; est.parametros = r.parametros; est.faltantes = r.faltantes;
-  var salariales = r.conceptos.filter(function (k) { return k.tipo === 'MONTO' && k.grupo === 'REMUNERACION'; });
-  est.filas = r.filas.map(function (f) {
-    var s = 0, ns = 0;
-    salariales.forEach(function (k) { if (k.salarial === 'SI') s += f[k.clave]; else ns += f[k.clave]; });
-    f.remSalarial = s; f.remNoSalarial = ns;
-    f.alicuotas = f.alicVacaciones + f.alicBonoVacacional + f.alicUtilidades + f.alicPrestaciones;
-    f.parafiscales = f.ivss + f.inces + f.banavih;
+function prepararFilas(filas) {
+  return filas.map(function (f) {
     f.rangoAntiguedad = rango(f.antiguedad, [1, 3, 5, 10], ['Menos de 1 año', '1 a 3 años', '3 a 5 años', '5 a 10 años', '10 años o más']);
     f.rangoEdad = f.edad === '' ? '(sin dato)' : rango(f.edad, [25, 35, 45, 55], ['Menos de 25', '25 a 34', '35 a 44', '45 a 54', '55 o más']);
     DIMENSIONES.forEach(function (d) { if (f[d.clave] === '' || f[d.clave] == null) f[d.clave] = '(sin dato)'; });
     return f;
   });
 }
+function recalcular() {
+  est.simRes = null;
+  var m = est.datos && mesActual();
+  if (!m) { est.filas = []; return; }
+  var info = infoAjustada();
+  est.conceptos = Libro.conceptosDelLibro(info);
+  est.parametros = Costo.normalizarParametros(Object.assign({}, info.parametros, { fechaCorte: m.corte, tasa: m.tasa }));
+  est.filas = prepararFilas(Libro.calcularMes(info, m));
+}
+var cacheMeses = null;
+function calcularTodosLosMeses() {
+  if (cacheMeses && cacheMeses.datos === est.datos && cacheMeses.config === JSON.stringify(est.config)) return cacheMeses.meses;
+  var info = infoAjustada();
+  var meses = est.datos.meses.map(function (m) { return { mes: m, filas: prepararFilas(Libro.calcularMes(info, m)) }; });
+  cacheMeses = { datos: est.datos, config: JSON.stringify(est.config), meses: meses };
+  return meses;
+}
 
-function filtradas(excepto) {
+function filtradas(excepto, lista) {
   var q = est.busqueda.trim().toLowerCase();
-  return est.filas.filter(function (f) {
+  return (lista || est.filas).filter(function (f) {
     for (var k in est.filtros) {
       if (k === excepto) continue;
       var sel = est.filtros[k];
       if (sel && sel.length && sel.indexOf(String(f[k])) === -1) return false;
     }
-    if (q && (f.nombre + ' ' + f.cedula + ' ' + f.cargo).toLowerCase().indexOf(q) === -1) return false;
+    if (q && (f.nombre + ' ' + f.cedula + ' ' + f.codigo + ' ' + f.cargo).toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
 }
@@ -1031,23 +1240,27 @@ function ordenarGrupos(dim, claves, porValor) {
 function render() {
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === est.tab)); });
   document.querySelectorAll('[data-periodo]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.periodo === est.periodo)); });
-  var hay = est.filas.length > 0;
-  $('#info').textContent = hay
-    ? est.filas.length + ' colaboradores · corte ' + est.parametros.fechaCorte + ' · tasa ' + n(est.parametros.tasa, 2) + ' Bs/$ · variables de ' + (est.parametros.mesReferencia || 'todos los meses')
-    : '';
-  $('#filtros').classList.toggle('oculto', !hay || est.tab === 'configuracion');
+  var hay = est.filas.length > 0, m = mesActual();
+  var sel = $('#selMes'), meses = (est.datos && est.datos.meses) || [];
+  sel.classList.toggle('oculto', !meses.length);
+  sel.innerHTML = meses.map(function (x) { return '<option value="' + idMes(x) + '"' + (m && idMes(x) === idMes(m) ? ' selected' : '') + '>' + x.nombre + ' ' + x.anio + '</option>'; }).join('');
+  $('#info').textContent = hay ? est.filas.length + ' colaboradores · corte ' + fechaLarga(est.parametros.fechaCorte) + ' · tasa ' + n(est.parametros.tasa, 2) + ' Bs/$' : '';
+  var sinFiltros = est.tab === 'configuracion' || est.tab === 'meses';
+  $('#filtros').classList.toggle('oculto', !hay || sinFiltros);
   if (!hay && est.tab !== 'configuracion') { renderVacio(); return; }
-  if (est.tab !== 'configuracion') renderFiltros();
-  ({ resumen: renderResumen, analisis: renderAnalisis, colaboradores: renderColaboradores, configuracion: renderConfiguracion })[est.tab]();
-  guardar(CLAVE_VISTA, { periodo: est.periodo, tab: est.tab, dimRanking: est.dimRanking, metRanking: est.metRanking, pivot: est.pivot, columnas: est.columnas, orden: est.orden });
+  if (!sinFiltros) renderFiltros();
+  ({ resumen: renderResumen, analisis: renderAnalisis, simulador: renderSimulador, meses: renderMeses, colaboradores: renderColaboradores, configuracion: renderConfiguracion })[est.tab]();
+  guardar(CLAVE_VISTA, { periodo: est.periodo, tab: est.tab, mes: est.mes, dimRanking: est.dimRanking, metRanking: est.metRanking, pivot: est.pivot, columnas: est.columnas, orden: est.orden, sim: est.sim });
 }
+var NOMBRE_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function fechaLarga(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? +p[2] + ' de ' + NOMBRE_MES[+p[1] - 1] + ' de ' + p[0] : iso; }
 
 function renderVacio() {
   $('#contenido').innerHTML =
-    '<div class="vacio"><h2>Carga los datos para empezar</h2>' +
-    '<p class="sec">1. El Excel que usa el CAC como base de datos (hojas EMPLEADOS, OMEGA_BENEFICIOS, NOMINAS_ESPECIALES…).<br>' +
-    '2. Opcional: <b>Costo_Laboral.xlsx</b> con la hoja DATOS_MANUALES llena (dirección, código, nivel y beneficios).</p>' +
-    '<div class="zona" id="zona">Arrastra los archivos aquí o <button class="btn primario" onclick="document.getElementById(\'archivo\').click()">elígelos</button>' +
+    '<div class="vacio"><h2>Carga el libro de costo laboral para empezar</h2>' +
+    '<p class="sec">Es el Excel <b>Costo_Laboral_AAAA.xlsx</b>, con una hoja por mes (ENERO, FEBRERO…) y las hojas PARAMETROS, CONCEPTOS e HIJOS. ' +
+    'Cuando agregues un mes nuevo al libro, vuelve a cargarlo.</p>' +
+    '<div class="zona" id="zona">Arrastra el archivo aquí o <button class="btn primario" onclick="document.getElementById(\'archivo\').click()">elígelo</button>' +
     '<p class="sec" style="margin:12px 0 0">Los datos no salen de esta computadora: se leen y se guardan solo en este navegador.</p></div></div>';
 }
 
@@ -1109,6 +1322,26 @@ function renderResumen() {
   // costo promedio por antigüedad
   html += '<section class="tarjeta c6"><h2>Costo promedio por persona según antigüedad</h2><p class="sub">Costo total ' + per + ' ÷ personas en cada rango</p>' +
     barrasPromedio(fs, 'rangoAntiguedad') + '<h2 style="margin-top:22px">Según edad</h2><p class="sub">Costo total ' + per + ' ÷ personas en cada rango</p>' + barrasPromedio(fs, 'rangoEdad') + '</section>';
+
+  // los que más cuestan y concentración
+  var orden = fs.slice().sort(function (a, b) { return b.costoMensual - a.costoMensual; });
+  var top = orden.slice(0, 10), topeP = top.length ? val(top[0], 'costoMensual') : 1;
+  html += '<section class="tarjeta c6"><h2>Los ' + top.length + ' que más cuestan</h2><p class="sub">Costo total ' + per + ' · clic para ver la ficha</p><div class="barras">' +
+    top.map(function (f) {
+      var v = val(f, 'costoMensual');
+      return '<div class="et" title="' + esc(f.nombre) + '"><button data-ficha="' + esc(f.clave) + '">' + esc(f.nombre) + '</button></div>' +
+        '<div class="pista hit" tabindex="0" data-tip="' + esc('<b>' + f.nombre + '</b><br>' + f.cargo + '<br>' + usd(v, 2) + ' · ' + pct(v / costo)) + '"><div class="barra" style="width:' + (v / topeP * 100) + '%"></div></div>' +
+        '<div class="val">' + usd(v) + '<small>' + esc(f.codigo) + '</small></div>';
+    }).join('') + '</div></section>';
+  var cuota = function (frac) { var k = Math.max(1, Math.round(orden.length * frac)); return { k: k, v: suma(orden.slice(0, k), 'costoMensual') / (costo || 1) }; };
+  var tramos = [0.1, 0.2, 0.5].map(function (fr) { var c = cuota(fr); return { et: 'El ' + (fr * 100) + '% más costoso (' + c.k + ' personas)', v: c.v }; });
+  var mediana = orden.length ? val(orden[Math.floor(orden.length / 2)], 'costoMensual') : 0;
+  html += '<section class="tarjeta c6"><h2>¿Qué tan concentrado está el costo?</h2><p class="sub">Parte del costo total ' + per + ' que se llevan los colaboradores más costosos</p><div class="barras">' +
+    tramos.map(function (t) {
+      return '<div class="et">' + esc(t.et) + '</div><div class="pista hit" tabindex="0" data-tip="' + esc('<b>' + t.et + '</b><br>' + pct(t.v) + ' del costo') + '"><div class="barra" style="width:' + (t.v * 100) + '%"></div></div><div class="val">' + pct(t.v) + '</div>';
+    }).join('') + '</div><div class="ficha" style="grid-template-columns:1fr 1fr;margin:18px 0 0">' +
+    '<div><span class="sec">Promedio</span><span>' + usd(costo / personas) + '</span></div><div><span class="sec">Mediana</span><span>' + usd(mediana) + '</span></div>' +
+    '<div><span class="sec">Más alto</span><span>' + usd(orden.length ? val(orden[0], 'costoMensual') : 0) + '</span></div><div><span class="sec">Más bajo</span><span>' + usd(orden.length ? val(orden[orden.length - 1], 'costoMensual') : 0) + '</span></div></div></section>';
 
   // distribución
   html += '<section class="tarjeta c12"><h2>¿Cuánto cuesta cada colaborador?</h2><p class="sub">Cantidad de personas por rango de costo total ' + per + '</p>' + histograma(fs) + '</section>';
@@ -1185,7 +1418,7 @@ function renderAnalisis() {
     '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:center">Filas ' + selectDim('pivot.filas', pv.filas) +
     ' Columnas <select data-sel="pivot.columnas"><option value="">Sin columnas</option>' + DIMENSIONES.map(function (d) { return '<option value="' + d.clave + '"' + (d.clave === pv.columnas ? ' selected' : '') + '>Por ' + esc(d.nombre.toLowerCase()) + '</option>'; }).join('') + '</select>' +
     ' Medir ' + selectMetrica('pivot.metrica', pv.metrica, '', true) +
-    (pv.metrica !== 'personas' ? ' <select data-sel="pivot.agregado"><option value="suma"' + (pv.agregado === 'suma' ? ' selected' : '') + '>Total</option><option value="promedio"' + (pv.agregado === 'promedio' ? ' selected' : '') + '>Promedio por persona</option></select>' : '') +
+    (pv.metrica !== 'personas' ? ' <select data-sel="pivot.agregado">' + [['suma', 'Total'], ['promedio', 'Promedio por persona'], ['mediana', 'Mediana'], ['maximo', 'Máximo'], ['minimo', 'Mínimo'], ['porcentaje', '% del total']].map(function (o) { return '<option value="' + o[0] + '"' + (pv.agregado === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' : '') +
     ' <span class="sec">' + per + '</span></div>' + tablaCruzada(fs) + '</section>';
 
   // conceptos
@@ -1206,9 +1439,17 @@ function tablaCruzada(fs) {
   var med = function (grupo) {
     if (!grupo || !grupo.length) return null;
     if (pv.metrica === 'personas') return grupo.length;
-    var s = suma(grupo, pv.metrica); return pv.agregado === 'promedio' ? s / grupo.length : s;
+    var s = suma(grupo, pv.metrica);
+    if (pv.agregado === 'promedio') return s / grupo.length;
+    if (pv.agregado === 'porcentaje') return s / (totalGeneral || 1);
+    if (['mediana', 'maximo', 'minimo'].indexOf(pv.agregado) !== -1) {
+      var vs = grupo.map(function (f) { return val(f, pv.metrica); }).sort(function (a, b) { return a - b; });
+      return pv.agregado === 'maximo' ? vs[vs.length - 1] : pv.agregado === 'minimo' ? vs[0] : (vs.length % 2 ? vs[(vs.length - 1) / 2] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2);
+    }
+    return s;
   };
-  var fmt = function (v) { return v == null ? '' : pv.metrica === 'personas' ? n(v) : usd(v); };
+  var totalGeneral = pv.metrica === 'personas' ? 0 : suma(fs, pv.metrica);
+  var fmt = function (v) { return v == null ? '' : pv.metrica === 'personas' ? n(v) : pv.agregado === 'porcentaje' ? pct(v) : usd(v); };
   var gf = agrupar(fs, pv.filas), cols = pv.columnas ? ordenarGrupos(pv.columnas, Object.keys(agrupar(fs, pv.columnas)), function (a, b) { return a.localeCompare(b, 'es'); }) : [];
   var filas = ordenarGrupos(pv.filas, Object.keys(gf), function (a, b) { return (med(gf[b]) || 0) - (med(gf[a]) || 0); });
   var celdas = [], maxV = 0;
@@ -1261,9 +1502,8 @@ function renderColaboradores() {
 }
 
 function abrirFicha(clave) {
-  var f = est.filas.find(function (x) { return x.clave === clave; }); if (!f) return;
+  var f = est.filas.find(function (x) { return x.clave === clave; }) || (est.simRes && est.simRes.escenario.find(function (x) { return x.clave === clave; })); if (!f) return;
   var p = est.parametros, conf = {}; est.conceptos.forEach(function (k) { conf[k.clave] = k; });
-  var ORIGEN = { propio: 'dato', configuracion: 'por defecto', 'sin dato': 'sin dato' };
   var linea = function (k, v, etq) { return '<tr><td>' + esc(k) + '</td><td>' + (etq || '') + '</td><td class="num">' + usd(v, 2) + '</td><td class="num">' + usd(v * 12, 2) + '</td></tr>'; };
   var bloque = function (titulo, filasHtml, total) {
     return '<h3>' + titulo + '</h3><table class="datos"><thead><tr><th>Concepto</th><th></th><th class="num">Mensual</th><th class="num">Anual</th></tr></thead><tbody>' + filasHtml +
@@ -1271,14 +1511,14 @@ function abrirFicha(clave) {
   };
   var montos = function (grupo) {
     return est.conceptos.filter(function (k) { return k.tipo === 'MONTO' && k.grupo === grupo && (f[k.clave] || k.clave === 'salario'); }).map(function (k) {
-      return linea(k.nombre, f[k.clave], (k.salarial === 'SI' ? '<span class="etq si">Salarial</span> ' : '') + '<span class="etq' + (f.origen[k.clave] === 'sin dato' ? ' falta' : '') + '">' + ORIGEN[f.origen[k.clave]] + '</span>');
+      return linea(k.nombre, f[k.clave], k.salarial === 'SI' ? '<span class="etq si">Salarial</span>' : '');
     }).join('') || '<tr><td colspan="4" class="sec">Sin montos</td></tr>';
   };
   var aporte = function (claves) { return claves.map(function (c) { var k = conf[c]; return linea(k.nombre, f[c], '<span class="sec">' + pct(k.valor, 1) + ' s/ ' + (k.base === 'SALARIAL' ? 'salario normal' : 'remuneración') + '</span>'); }).join(''); };
   $('#fichaTitulo').textContent = f.nombre;
   $('#fichaSub').textContent = f.cedula + ' · ' + f.cargo;
   $('#fichaCuerpo').innerHTML = '<div class="ficha">' + [
-    ['Empresa', f.empresa], ['Localidad', f.localidad], ['Dirección', f.direccion], ['Gerencia', f.gerencia], ['Código', f.codigo || '—'], ['Nivel del cargo', f.nivel],
+    ['Código', f.codigo || '—'], ['Empresa', f.empresa], ['Localidad', f.localidad], ['Dirección', f.direccion], ['Gerencia', f.gerencia], ['Nivel del cargo', f.nivel],
     ['Fecha de ingreso', f.fechaIngreso], ['Antigüedad', n(f.antiguedad, 1) + ' años'], ['Sexo', f.sexo], ['Edad', f.edad === '' ? '—' : f.edad + ' años'],
     ['Días de vacaciones', f.diasVacaciones], ['Días de bono vacacional', f.diasBonoVacacional],
   ].map(function (x) { return '<div><span class="sec">' + x[0] + '</span><span>' + esc(x[1]) + '</span></div>'; }).join('') + '</div>' +
@@ -1295,56 +1535,276 @@ function abrirFicha(clave) {
   $('#dlgFicha').showModal();
 }
 
+/* ---------- Simulador ---------- */
+function escenarioDesdeEstado() {
+  var s = est.sim, aportes = {};
+  Object.keys(s.aportes).forEach(function (k) { if (s.aportes[k] !== '' && s.aportes[k] != null) aportes[k] = Number(s.aportes[k]) / 100; });
+  return { alcance: s.alcance, aumento: s.aumento, montoFijo: s.montoFijo, tasa: s.tasa, salariales: s.salariales, aportes: aportes, egresos: s.egresos, ingresos: s.ingresos };
+}
+function simActivo() {
+  var s = est.sim;
+  return !!(Number(s.aumento.pct) || Number(s.montoFijo.monto) || Number(s.tasa) || Object.keys(s.salariales).length || Object.keys(s.aportes).some(function (k) { return s.aportes[k] !== ''; }) ||
+    s.egresos.claves.length || s.ingresos.some(function (g) { return Number(g.cantidad) > 0; }));
+}
+function resultadoSim() {
+  var clave = JSON.stringify([est.mes, est.sim, est.config]);
+  if (est.simRes && est.simRes.clave === clave) return est.simRes;
+  var r = Libro.simular(infoAjustada(), mesActual(), escenarioDesdeEstado());
+  est.simRes = { clave: clave, base: est.filas, escenario: prepararFilas(r.escenario), egresados: r.egresados, costoUnico: r.costoUnico };
+  return est.simRes;
+}
+function delta(a, b, conPct) {
+  var d = b - a, cls = Math.abs(d) < 0.005 ? 'sec' : d > 0 ? 'sube' : 'baja';
+  return '<span class="' + cls + '">' + (d > 0 ? '+' : d < 0 ? '−' : '') + usd(Math.abs(d)) + (conPct && a ? ' (' + (d > 0 ? '+' : d < 0 ? '−' : '') + pct(Math.abs(d / a)) + ')' : '') + '</span>';
+}
+function kpiComp(t, hoy, esc2, fmt, nota) {
+  var d = esc2 - hoy, cls = Math.abs(d) < 0.005 ? 'sec' : d > 0 ? 'sube' : 'baja';
+  return '<div class="kpi"><div class="t">' + esc(t) + '</div><div class="v">' + fmt(esc2) + '</div><div class="d"><span class="' + cls + '">' + (Math.abs(d) < 0.005 ? 'sin cambio' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)).replace(/^\$ /, '$ ') + (hoy ? ' (' + (d > 0 ? '+' : '−') + pct(Math.abs(d / hoy)) + ')' : '')) + '</span></div>' +
+    '<div class="comp">hoy ' + fmt(hoy) + (nota ? ' · ' + esc(nota) : '') + '</div></div>';
+}
+var CONCEPTOS_FIJO = function () { return est.conceptos.filter(function (k) { return k.tipo === 'MONTO' && (k.grupo === 'REMUNERACION' || k.grupo === 'BENEFICIO'); }); };
+
+function renderSimulador() {
+  var s = est.sim, m = mesActual(), r = resultadoSim(), B = r.base, E = r.escenario, per = etiquetaPeriodo();
+  var fsN = filtradas().length, todos = est.filas.length, hayFiltro = fsN !== todos;
+  var opt = function (lista, actual) { return lista.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(actual) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); };
+  var valores = function (dim) { var v = {}; est.filas.forEach(function (f) { v[f[dim]] = 1; }); return Object.keys(v).sort(function (a, b) { return a.localeCompare(b, 'es'); }); };
+  var g = s.ingresos[0] || { cantidad: 0, empresa: '', gerencia: '', cargo: '', salarioBs: '', complemento: '' };
+
+  var c = '<section class="tarjeta controles"><h2>¿Qué pasa si…?</h2><p class="sub">Cambia lo que quieras: el resultado se calcula al momento sobre ' + esc(m.nombre.toLowerCase()) + ' y no toca el libro.</p>' +
+    '<div class="preset"><button data-preset="aumento10">Aumento 10 % del salario</button><button data-preset="complementoSI">Complemento salarial</button><button data-preset="tasa20">Tasa +20 %</button><button data-preset="combo30">Combo a $30</button><button data-preset="cero">Volver a cero</button></div>' +
+
+    '<h3>¿A quién se aplica?</h3>' +
+    (s.alcance.length
+      ? '<div class="campo"><span>A <b>' + s.alcance.length + '</b> personas fijadas</span><button class="limpiar" data-sim-accion="alcanceTodos">Aplicar a todos</button></div>'
+      : '<div class="campo"><span>A todos (' + todos + ')</span>' + (hayFiltro ? '<button class="limpiar" data-sim-accion="alcanceFiltro">Solo a los ' + fsN + ' filtrados</button>' : '') + '</div>') +
+    '<p class="ayuda">Usa los filtros de arriba para elegir un grupo (una gerencia, un cargo…) y fíjalo aquí. Vale para el aumento y el monto fijo.</p>' +
+
+    '<h3>Aumento</h3>' +
+    '<div class="campo"><span>Porcentaje</span><span><input type="number" step="0.5" data-sim="aumento.pct" value="' + esc(s.aumento.pct || '') + '" placeholder="0"> %</span></div>' +
+    '<div class="campo"><span>Sobre</span><select data-sim="aumento.sobre">' + opt([['salario', 'Salario base'], ['salarial', 'Todo lo salarial'], ['complemento', 'Complemento alimentación'], ['remuneracion', 'Toda la remuneración']], s.aumento.sobre) + '</select></div>' +
+
+    '<h3>Monto fijo al mes</h3>' +
+    '<div class="campo ancho"><select data-sim="montoFijo.concepto">' + opt(CONCEPTOS_FIJO().map(function (k) { return [k.clave, k.nombre]; }), s.montoFijo.concepto) + '</select></div>' +
+    '<div class="campo"><span>$ por persona, adicional</span><input type="number" step="1" data-sim="montoFijo.monto" value="' + esc(s.montoFijo.monto || '') + '" placeholder="0"></div>' +
+
+    '<h3>Tasa de cambio</h3>' +
+    '<div class="campo"><span>Bs por $ (hoy ' + n(m.tasa, 2) + ')</span><input type="number" step="any" data-sim="tasa" value="' + esc(s.tasa) + '" placeholder="' + m.tasa + '"></div>' +
+    '<p class="ayuda">El salario, las comisiones en Bs y las jornadas se pagan en Bs: si la tasa sube, cuestan menos en $.</p>' +
+
+    '<h3>¿Qué es salarial?</h3>' +
+    est.conceptos.filter(function (k) { return k.tipo === 'MONTO' && k.grupo === 'REMUNERACION'; }).map(function (k) {
+      var v = s.salariales[k.clave] || k.salarial, cambiado = s.salariales[k.clave] && s.salariales[k.clave] !== k.salarial;
+      return '<div class="campo"><span>' + esc(k.nombre) + (cambiado ? ' <span class="etq si">cambiado</span>' : '') + '</span><span class="interruptor"><button data-sim-salarial="' + k.clave + '" data-v="SI" aria-pressed="' + (v === 'SI') + '">Sí</button><button data-sim-salarial="' + k.clave + '" data-v="NO" aria-pressed="' + (v !== 'SI') + '">No</button></span></div>';
+    }).join('') +
+
+    '<h3>Aportes</h3>' +
+    est.conceptos.filter(function (k) { return k.tipo === 'PORCENTAJE'; }).map(function (k) {
+      return '<div class="campo"><span>' + esc(k.nombre) + '</span><span><input type="number" step="0.1" data-sim="aportes.' + k.clave + '" value="' + esc(s.aportes[k.clave] == null ? '' : s.aportes[k.clave]) + '" placeholder="' + +(k.valor * 100).toFixed(3) + '"> %</span></div>';
+    }).join('') +
+
+    '<h3>Salidas</h3>' +
+    (s.egresos.claves.length
+      ? '<div class="campo"><span>Salen <b>' + s.egresos.claves.length + '</b> personas</span><button class="limpiar" data-sim-accion="egresosNinguno">Quitar</button></div>'
+      : '<div class="campo"><span>Nadie sale</span>' + (hayFiltro ? '<button class="limpiar" data-sim-accion="egresosFiltro">Sacar a los ' + fsN + ' filtrados</button>' : '') + '</div>') +
+    '<div class="campo"><span>Tipo de salida</span><select data-sim="egresos.tipo">' + opt([['renuncia', 'Renuncia'], ['despido', 'Despido']], s.egresos.tipo) + '</select></div>' +
+    '<p class="ayuda">Filtra arriba (o busca un nombre) y saca a esas personas para ver el costo de liquidarlas y lo que se ahorra cada mes.</p>' +
+
+    '<h3>Ingresos</h3>' +
+    '<div class="campo"><span>Personas nuevas</span><input type="number" min="0" step="1" data-sim="ingresos.cantidad" value="' + esc(g.cantidad || '') + '" placeholder="0"></div>' +
+    '<div class="campo"><span>Empresa</span><select data-sim="ingresos.empresa">' + opt([['', '—']].concat(valores('empresa').map(function (v) { return [v, v]; })), g.empresa) + '</select></div>' +
+    '<div class="campo"><span>Gerencia</span><select data-sim="ingresos.gerencia">' + opt([['', '—']].concat(valores('gerencia').map(function (v) { return [v, v]; })), g.gerencia) + '</select></div>' +
+    '<div class="campo"><span>Cargo</span><input type="text" data-sim="ingresos.cargo" value="' + esc(g.cargo || '') + '" placeholder="Nuevo cargo"></div>' +
+    '<div class="campo"><span>Salario (Bs al mes)</span><input type="number" step="any" data-sim="ingresos.salarioBs" value="' + esc(g.salarioBs || '') + '" placeholder="0"></div>' +
+    '<div class="campo"><span>Complemento ($ al mes)</span><input type="number" step="any" data-sim="ingresos.complemento" value="' + esc(g.complemento || '') + '" placeholder="0"></div>' +
+    '<p class="ayuda">Cada persona nueva lleva cestaticket de $40, combo y aportes, con antigüedad cero.</p></section>';
+
+  // resultados
+  var cB = suma(B, 'costoMensual'), cE = suma(E, 'costoMensual'), rB = suma(B, 'remuneracionEmpleado'), rE = suma(E, 'remuneracionEmpleado');
+  var res = '<div class="kpis">' +
+    kpiComp('Costo total ' + per, cB, cE, function (v) { return usd(v); }) +
+    kpiComp('Colaboradores', B.length, E.length, function (v) { return n(v); }) +
+    kpiComp('Costo promedio por persona', cB / (B.length || 1), cE / (E.length || 1), function (v) { return usd(v); }) +
+    kpiComp('Remuneración al trabajador', rB, rE, function (v) { return usd(v); }) +
+    kpiComp('Factor de carga', cB / (rB || 1), cE / (rE || 1), function (v) { return n(v, 2) + '×'; }) +
+    kpiComp('Pasivo por despido', suma(B, 'costoDespido'), suma(E, 'costoDespido'), function (v) { return usd(v); }) +
+    '</div><div class="rejilla">';
+  if (!simActivo()) res += '<section class="tarjeta c12"><h2>Todavía no hay cambios</h2><p class="sub" style="margin:0">Mueve algo a la izquierda o prueba uno de los ejemplos de arriba. Los resultados son de toda la empresa en ' + esc(m.nombre.toLowerCase()) + '; los filtros sirven para elegir a quién se aplica el cambio.</p></section>';
+
+  if (r.egresados.length) {
+    var ahorro = r.egresados.reduce(function (a, f) { return a + f.costoMensual; }, 0), tipo = s.egresos.tipo === 'despido' ? 'despido' : 'renuncia';
+    res += '<section class="tarjeta c12"><h2>Salida de ' + r.egresados.length + ' personas</h2><p class="sub">Liquidación estimada al ' + fechaLarga(m.corte) + ' por ' + tipo + '</p><div class="kpis" style="margin:0">' +
+      kpi('Costo único de liquidación', usd(r.costoUnico), 'se paga una vez') +
+      kpi('Ahorro por mes', usd(ahorro), usd(ahorro * 12) + ' al año') +
+      kpi('Se recupera en', ahorro ? n(r.costoUnico / ahorro, 1) + ' meses' : '—', 'liquidación ÷ ahorro mensual') +
+      '</div></section>';
+  }
+
+  // composición: hoy vs escenario
+  var partes = COMPOSICION.map(function (k) { return Object.assign({}, k, { b: suma(B, k.clave), e: suma(E, k.clave) }); });
+  var tB = partes.reduce(function (a, p) { return a + p.b; }, 0), tE = partes.reduce(function (a, p) { return a + p.e; }, 0), tope = Math.max(tB, tE) || 1;
+  var fila = function (y, etq, campo, total) {
+    var x = 110, W = 1000 - 110 - 90, out = '<text x="0" y="' + (y + 22) + '" style="font-size:13px;fill:var(--text-primary)">' + etq + '</text>', vis = partes.filter(function (p) { return p[campo] > 0; });
+    out += '<clipPath id="cl' + campo + '"><rect x="110" y="' + y + '" width="' + (total / tope * W) + '" height="34" rx="4"/></clipPath><g clip-path="url(#cl' + campo + ')">';
+    vis.forEach(function (p, i) {
+      var w = p[campo] / tope * W - (i < vis.length - 1 ? 2 : 0);
+      out += '<rect x="' + x + '" y="' + y + '" width="' + Math.max(1, w) + '" height="34" fill="var(' + p.color + ')" tabindex="0" data-tip="' + esc('<b>' + p.nombre + '</b><br>' + etq + ': ' + usd(p[campo], 2) + ' (' + pct(p[campo] / (total || 1)) + ')') + '"/>';
+      x += w + 2;
+    });
+    return out + '</g><text x="1000" y="' + (y + 22) + '" text-anchor="end" style="font-size:13px;fill:var(--text-primary)">' + corto(total) + '</text>';
+  };
+  res += '<section class="tarjeta c12 comparar"><h2>¿Qué cambia en el costo?</h2><p class="sub">Costo total ' + per + ' por componente, hoy y en el escenario (misma escala)</p>' +
+    '<svg viewBox="0 0 1000 84" role="img" aria-label="Composición hoy y en el escenario">' + fila(0, 'Hoy', 'b', tB) + fila(48, 'Escenario', 'e', tE) + '</svg>' +
+    '<table class="datos" style="margin-top:14px"><thead><tr><th>Componente</th><th class="num">Hoy</th><th class="num">Escenario</th><th class="num">Diferencia</th></tr></thead><tbody>' +
+    partes.map(function (p) { return '<tr><td><span class="muestra" style="display:inline-block;vertical-align:-1px;margin-right:8px;background:var(' + p.color + ')"></span>' + esc(p.nombre) + '</td><td class="num">' + usd(p.b) + '</td><td class="num">' + usd(p.e) + '</td><td class="num">' + delta(p.b, p.e, true) + '</td></tr>'; }).join('') +
+    '<tr class="total"><td>Total</td><td class="num">' + usd(tB) + '</td><td class="num">' + usd(tE) + '</td><td class="num">' + delta(tB, tE, true) + '</td></tr></tbody></table></section>';
+
+  // por dimensión
+  var gB = agrupar(B, s.dim), gE = agrupar(E, s.dim), claves = Object.keys(Object.assign({}, gB, gE));
+  var filasD = ordenarGrupos(s.dim, claves, function (a, b) { return (suma(gE[b] || [], 'costoMensual') - suma(gB[b] || [], 'costoMensual')) - (suma(gE[a] || [], 'costoMensual') - suma(gB[a] || [], 'costoMensual')); });
+  var maxD = Math.max.apply(null, filasD.map(function (k) { return Math.abs(suma(gE[k] || [], 'costoMensual') - suma(gB[k] || [], 'costoMensual')); }).concat([1]));
+  res += '<section class="tarjeta c12"><div class="cab"><div><h2>¿Dónde pega más?</h2><p class="sub">Costo total ' + per + ' por grupo, hoy y en el escenario</p></div>' + selectDim('sim.dim', s.dim) + '</div><div class="tabla-scroll"><table class="datos"><thead><tr><th>' + esc(nombreDim(s.dim)) + '</th><th class="num">Personas</th><th class="num">Hoy</th><th class="num">Escenario</th><th class="num">Diferencia</th><th style="width:22%"></th></tr></thead><tbody>' +
+    filasD.map(function (k) {
+      var b = suma(gB[k] || [], 'costoMensual'), e = suma(gE[k] || [], 'costoMensual'), d = e - b, pb = (gB[k] || []).length, pe = (gE[k] || []).length;
+      return '<tr><td>' + esc(k) + '</td><td class="num">' + (pb === pe ? pb : pb + ' → ' + pe) + '</td><td class="num">' + usd(b) + '</td><td class="num">' + usd(e) + '</td><td class="num">' + delta(b, e, true) + '</td>' +
+        '<td><div class="pista"><div class="barra" style="width:' + (Math.abs(d) / maxD * 100) + '%;background:var(' + (d >= 0 ? '--s2' : '--s1') + ')"></div></div></td></tr>';
+    }).join('') + '</tbody></table></div></section>';
+
+  // por concepto
+  var lineas = METRICAS().filter(function (x) { return COMPOSICION.every(function (k) { return k.clave !== x.clave; }) && !NIVELES[x.clave] && ['costoMensual', 'costoAnual', 'totalEmpresa', 'remuneracionEmpleado'].indexOf(x.clave) === -1; })
+    .map(function (x) { return { m: x, b: suma(B, x.clave), e: suma(E, x.clave) }; }).filter(function (x) { return Math.abs(x.e - x.b) >= 0.005; })
+    .sort(function (a, b) { return Math.abs(b.e - b.b) - Math.abs(a.e - a.b); });
+  if (lineas.length) res += '<section class="tarjeta c6"><h2>Conceptos que cambian</h2><p class="sub">Ordenados por el tamaño del cambio</p><div class="tabla-scroll" style="max-height:420px"><table class="datos"><thead><tr><th>Concepto</th><th class="num">Hoy</th><th class="num">Escenario</th><th class="num">Diferencia</th></tr></thead><tbody>' +
+    lineas.map(function (x) { return '<tr><td>' + esc(x.m.nombre) + '</td><td class="num">' + usd(x.b) + '</td><td class="num">' + usd(x.e) + '</td><td class="num">' + delta(x.b, x.e) + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
+
+  // personas con más cambio
+  var porClave = {}; B.forEach(function (f) { porClave[f.clave] = f; });
+  var cambios = E.filter(function (f) { return porClave[f.clave]; }).map(function (f) { return { f: f, d: val(f, 'costoMensual') - val(porClave[f.clave], 'costoMensual') }; })
+    .filter(function (x) { return Math.abs(x.d) >= 0.005; }).sort(function (a, b) { return Math.abs(b.d) - Math.abs(a.d); }).slice(0, 12);
+  if (cambios.length) res += '<section class="tarjeta c6"><h2>A quién le cambia más</h2><p class="sub">Diferencia en el costo total ' + per + ' por persona</p><table class="datos"><thead><tr><th>Colaborador</th><th class="num">Hoy</th><th class="num">Escenario</th><th class="num">Diferencia</th></tr></thead><tbody>' +
+    cambios.map(function (x) { var b = val(porClave[x.f.clave], 'costoMensual'); return '<tr class="clic" data-ficha="' + esc(x.f.clave) + '" style="cursor:pointer"><td>' + esc(x.f.nombre) + '</td><td class="num">' + usd(b) + '</td><td class="num">' + usd(b + x.d) + '</td><td class="num">' + delta(b, b + x.d) + '</td></tr>'; }).join('') + '</tbody></table></section>';
+
+  $('#contenido').innerHTML = '<div class="sim">' + c + '<div>' + res + '</div></div></div>';
+}
+function cambiarSim(ruta, valor) {
+  var s = est.sim, p = ruta.split('.');
+  if (p[0] === 'ingresos') {
+    s.ingresos[0] = s.ingresos[0] || { cantidad: 0, empresa: '', gerencia: '', cargo: '', salarioBs: '', complemento: '' };
+    s.ingresos[0][p[1]] = valor;
+  } else if (p[0] === 'aportes') { if (valor === '') delete s.aportes[p[1]]; else s.aportes[p[1]] = valor; }
+  else if (p.length === 2) s[p[0]][p[1]] = valor;
+  else s[p[0]] = valor;
+}
+function aplicarPreset(nombre) {
+  if (nombre === 'cero') { est.sim = Object.assign(simVacio(), { dim: est.sim.dim }); return; }
+  if (nombre === 'aumento10') { est.sim.aumento = { pct: 10, sobre: 'salario' }; return; }
+  if (nombre === 'complementoSI') { est.sim.salariales.complementoAlimentacion = 'SI'; return; }
+  if (nombre === 'tasa20') { est.sim.tasa = Math.round(mesActual().tasa * 1.2 * 100) / 100; return; }
+  if (nombre === 'combo30') { est.sim.montoFijo = { concepto: 'comboAlimentos', monto: 30 - ((est.datos.libro || {}).combo || 20) }; }
+}
+
+/* ---------- Mes a mes ---------- */
+function renderMeses() {
+  var todos = calcularTodosLosMeses(), per = etiquetaPeriodo();
+  var datos = todos.map(function (x, i) {
+    var o = { mes: x.mes, filas: x.filas, costo: suma(x.filas, 'costoMensual'), rem: suma(x.filas, 'remuneracionEmpleado'), personas: x.filas.length };
+    COMPOSICION.forEach(function (k) { o[k.clave] = suma(x.filas, k.clave); });
+    if (i) {
+      var antes = {}, ahora = {}; todos[i - 1].filas.forEach(function (f) { antes[f.clave] = 1; }); x.filas.forEach(function (f) { ahora[f.clave] = 1; });
+      o.altas = x.filas.filter(function (f) { return !antes[f.clave]; }).length; o.bajas = todos[i - 1].filas.filter(function (f) { return !ahora[f.clave]; }).length;
+    }
+    return o;
+  });
+  var html = '<div class="rejilla" style="margin-top:16px">';
+  if (datos.length < 2) html += '<section class="tarjeta c12"><h2>Por ahora el libro tiene solo ' + esc(datos[0].mes.nombre.toLowerCase()) + '</h2><p class="sub" style="margin:0">Cuando agregues la hoja de febrero (y las siguientes) y vuelvas a cargar el libro, aquí verás cómo cambia el costo mes a mes, quién entró y quién salió, y el acumulado del año.</p></section>';
+
+  // columnas apiladas por componente
+  var W = 1000, H = 280, ml = 56, mb = 28, mt = 10, n0 = datos.length, cw = (W - ml) / Math.max(n0, 6), bw = Math.min(64, cw * 0.6);
+  var top = Math.max.apply(null, datos.map(function (d) { return d.costo * factor('costoMensual'); }).concat([1])), paso = pasoBonito(top / 4), maxY = Math.ceil(top / paso) * paso;
+  var y = function (v) { return mt + (H - mt - mb) * (1 - v / maxY); };
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto" role="img" aria-label="Costo total por mes">';
+  for (var gv = 0; gv <= maxY + 1e-6; gv += paso) s += '<line class="grid" x1="' + ml + '" x2="' + W + '" y1="' + y(gv) + '" y2="' + y(gv) + '"/><text x="' + (ml - 6) + '" y="' + (y(gv) + 4) + '" text-anchor="end">' + corto(gv).replace('$ ', '$') + '</text>';
+  datos.forEach(function (d, i) {
+    var x = ml + i * cw + (cw - bw) / 2, acum = 0, vis = COMPOSICION.filter(function (k) { return d[k.clave] > 0; });
+    vis.forEach(function (k, j) {
+      var v = d[k.clave] * factor('costoMensual'), y0 = y(acum), y1 = y(acum + v), h = y0 - y1 - (j < vis.length - 1 ? 0 : 0);
+      var tip = '<b>' + d.mes.nombre + ' ' + d.mes.anio + '</b><br>' + k.nombre + ': ' + usd(v, 2) + '<br>Total: ' + usd(d.costo * factor('costoMensual'), 2);
+      s += (j === vis.length - 1 ? '<path d="' + barraArriba(x, y1, bw, Math.max(1, h - (j ? 2 : 0))) + '"' : '<rect x="' + x + '" y="' + y1 + '" width="' + bw + '" height="' + Math.max(1, h - (j ? 2 : 0)) + '"') + ' fill="var(' + k.color + ')" tabindex="0" data-tip="' + esc(tip) + '"/>';
+      acum += v;
+    });
+    s += '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + d.mes.nombre.slice(0, 3) + '</text>';
+  });
+  s += '<line class="eje" x1="' + ml + '" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/></svg>';
+  html += '<section class="tarjeta c12"><h2>Costo total por mes</h2><p class="sub">Costo ' + per + ' de cada mes del libro, por componente</p>' + s +
+    '<div class="leyenda">' + COMPOSICION.map(function (k) { return '<div class="it" style="grid-template-columns:12px 1fr"><span class="muestra" style="background:var(' + k.color + ')"></span><span>' + k.nombre + '</span></div>'; }).join('') + '</div></section>';
+
+  var acum = 0;
+  html += '<section class="tarjeta c12"><h2>Detalle por mes</h2><p class="sub">Altas y bajas comparan las cédulas con el mes anterior</p><div class="tabla-scroll"><table class="datos"><thead><tr><th>Mes</th><th class="num">Personas</th><th class="num">Altas</th><th class="num">Bajas</th><th class="num">Tasa</th><th class="num">Remuneración</th><th class="num">Costo total</th><th class="num">Cambio vs. mes anterior</th><th class="num">Factor de carga</th><th class="num">Acumulado del año</th></tr></thead><tbody>' +
+    datos.map(function (d, i) {
+      acum += d.costo;
+      return '<tr><td>' + d.mes.nombre + ' ' + d.mes.anio + '</td><td class="num">' + d.personas + '</td><td class="num">' + (i ? d.altas : '—') + '</td><td class="num">' + (i ? d.bajas : '—') + '</td><td class="num">' + n(d.mes.tasa, 2) + '</td>' +
+        '<td class="num">' + usd(d.rem) + '</td><td class="num"><b>' + usd(d.costo) + '</b></td><td class="num">' + (i ? delta(datos[i - 1].costo, d.costo, true) : '—') + '</td><td class="num">' + n(d.costo / (d.rem || 1), 2) + '×</td><td class="num">' + usd(acum) + '</td></tr>';
+    }).join('') + '</tbody></table></div></section></div>';
+  $('#contenido').innerHTML = html;
+}
+
 /* ---------- Configuración ---------- */
 function renderConfiguracion() {
-  var d = est.datos || {}, p = parametrosEfectivos(), conf = est.config.conceptos, propios = {};
-  conf.forEach(function (x) { if (x && x.clave) propios[x.clave] = x; });
-  var cs = Costo.normalizarConceptos(conf);
+  var d = est.datos || {}, m = mesActual(), lb = d.libro || {}, p = est.parametros;
+  var fila = function (a, b) { return '<div><span class="sec">' + a + '</span><span>' + b + '</span></div>'; };
   var html = '<div class="rejilla conf" style="margin-top:16px">' +
-    '<section class="tarjeta c6"><h2>Datos cargados</h2><p class="sub">Se guardan solo en este navegador</p><div class="ficha" style="grid-template-columns:1fr">' +
-    '<div><span class="sec">Archivo del CAC</span><span>' + esc(d.archivoCAC || 'sin cargar') + '</span></div>' +
-    '<div><span class="sec">Colaboradores activos en nómina</span><span>' + est.filas.length + '</span></div>' +
-    '<div><span class="sec">Datos manuales</span><span>' + esc(d.archivoManual ? d.archivoManual + ' (' + (d.datos || []).length + ' filas)' : 'sin cargar') + '</span></div>' +
-    '<div><span class="sec">Tasa detectada</span><span>' + esc(d.detectado ? n(d.detectado.tasa, 2) + ' Bs/$ (última quincena)' : '—') + '</span></div></div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primario" onclick="document.getElementById(\'archivo\').click()">Cargar archivos</button>' +
-    '<button class="btn" id="btnBajarConfig">Descargar configuración</button><button class="btn" id="btnRestablecer">Restablecer configuración</button>' +
-    '<button class="btn" id="btnBorrar">Borrar datos del navegador</button></div></section>' +
-    '<section class="tarjeta c6"><h2>Parámetros</h2><p class="sub">Vacío = valor automático o de ley</p><table class="datos"><tbody>' +
-    Object.keys(Costo.PARAMETROS).map(function (k) {
-      var tipo = k === 'fechaCorte' ? 'date' : k === 'mesReferencia' ? 'month' : typeof Costo.PARAMETROS[k] === 'number' ? 'number' : 'text';
-      var v = est.config.parametros[k];
-      return '<tr><td>' + esc(Costo.DESCRIPCION_PARAMETROS[k] || k) + '</td><td><input type="' + tipo + '" step="any" data-param="' + k + '" value="' + esc(v == null ? '' : v) + '" placeholder="' + esc(p[k] != null && p[k] !== '' ? p[k] : Costo.PARAMETROS[k]) + '">' +
-        (v == null && ['tasa', 'mesReferencia', 'fechaCorte'].indexOf(k) !== -1 ? ' <span class="sec">automático: ' + esc(est.parametros[k]) + '</span>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table></section>';
+    '<section class="tarjeta c6"><h2>Libro cargado</h2><p class="sub">Se guarda solo en este navegador</p><div class="ficha" style="grid-template-columns:1fr">' +
+    fila('Archivo', esc(d.archivo || 'sin cargar')) +
+    fila('Meses', esc((d.meses || []).map(function (x) { return x.nombre + ' ' + x.anio + ' (' + x.entradas.length + ')'; }).join(', ') || '—')) +
+    fila('Trabajadores con hijos', d.hijos ? Object.keys(d.hijos).length : '—') +
+    fila('Cargado', d.cargado ? new Date(d.cargado).toLocaleString('es-VE') : '—') + '</div>' +
+    ((d.avisos || []).length ? '<p class="sec">' + esc(d.avisos.join(' ')) + '</p>' : '') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primario" onclick="document.getElementById(\'archivo\').click()">Cargar libro</button>' +
+    '<button class="btn" id="btnBajarConfig">Descargar ajustes</button><button class="btn" id="btnRestablecer">Quitar ajustes</button>' +
+    '<button class="btn" id="btnBorrar">Borrar datos del navegador</button></div></section>';
+  if (m) {
+    html += '<section class="tarjeta c6"><h2>Parámetros del libro</h2><p class="sub">Hoja PARAMETROS. Para cambiarlos, edita el libro y vuelve a cargarlo (o pruébalos en el Simulador).</p><div class="ficha" style="grid-template-columns:1fr 1fr">' +
+      fila('Fecha de corte', fechaLarga(m.corte)) + fila('Tasa del mes', n(m.tasa, 2) + ' Bs/$') +
+      fila('Días por mes', p.diasPorMes) + fila('Días de utilidades', p.diasUtilidades) +
+      fila('Vacaciones', p.vacacionesBase + ' a ' + p.vacacionesMaximo + ' días') + fila('Bono vacacional', p.bonoVacacionalBase + ' a ' + p.bonoVacacionalMaximo + ' días') +
+      fila('Prestaciones', p.diasPrestacionesMes + ' días al mes') + fila('Días adicionales', p.diasAdicionalesPorAnio + ' por año, máx. ' + p.diasAdicionalesMaximo) +
+      fila('Combo de alimentos', usd(lb.combo, 2)) + fila('Útiles / juguete por hijo', usd(lb.precioUtiles) + ' / ' + usd(lb.precioJuguete)) +
+      fila('Útiles y juguetes', lb.modoAnuales === 'PRORRATEO' ? 'repartidos en 12 meses' : 'en ' + NOMBRE_MES[lb.mesUtiles - 1] + ' y ' + NOMBRE_MES[lb.mesJuguetes - 1]) + '</div></section>';
 
-  var grupos = [['REMUNERACION', 'Conceptos de pago · marca cuáles son salariales'], ['BENEFICIO', 'Beneficios · monto por defecto (por persona) y a quién aplica'], ['LEY', 'Aportes de ley · porcentaje y base'], ['LIQUIDACION', 'Liquidación (carga manual)']];
-  html += '<section class="tarjeta c12"><h2>Conceptos</h2><p class="sub">Lo salarial forma el salario normal: de él salen vacaciones, bono vacacional, utilidades, salario integral, prestaciones, IVSS, INCES y BANAVIH. Un monto propio de la persona (CAC o datos manuales) manda sobre el monto por defecto.</p>' +
-    grupos.map(function (g) {
-      var lista = cs.filter(function (k) { return k.grupo === g[0]; });
-      return '<h3>' + g[1] + '</h3><table class="datos"><thead><tr><th>Col.</th><th>Concepto</th>' + (g[0] === 'LEY' ? '<th>Porcentaje</th><th>Base</th>' : '<th>Salarial</th><th>Periodicidad</th><th>Monto por defecto ($)</th><th>Aplica a</th>') + '<th>De dónde sale</th></tr></thead><tbody>' +
-        lista.map(function (k) {
-          if (k.tipo === 'PORCENTAJE') {
-            return '<tr><td>' + k.col + '</td><td>' + esc(k.nombre) + '</td><td><input type="number" step="0.1" data-concepto="' + k.clave + '" data-campo="valorPct" value="' + +(k.valor * 100).toFixed(4) + '"> %</td>' +
-              '<td><select data-concepto="' + k.clave + '" data-campo="base"><option value="SALARIAL"' + (k.base === 'SALARIAL' ? ' selected' : '') + '>Salario normal</option><option value="REMUNERACION"' + (k.base === 'REMUNERACION' ? ' selected' : '') + '>Remuneración total</option></select></td><td class="sec">' + esc(k.nota) + '</td></tr>';
-          }
-          return '<tr><td>' + k.col + '</td><td>' + esc(k.nombre) + '</td><td><span class="interruptor"><button data-concepto="' + k.clave + '" data-salarial="SI" aria-pressed="' + (k.salarial === 'SI') + '">Sí</button><button data-concepto="' + k.clave + '" data-salarial="NO" aria-pressed="' + (k.salarial !== 'SI') + '">No</button></span></td>' +
-            '<td><select data-concepto="' + k.clave + '" data-campo="periodicidad">' + ['MENSUAL', 'TRIMESTRAL', 'ANUAL'].map(function (o) { return '<option' + (o === k.periodicidad ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select></td>' +
-            '<td><input type="number" step="any" min="0" data-concepto="' + k.clave + '" data-campo="valor" value="' + (k.valor || '') + '" placeholder="0"></td>' +
-            '<td><select data-concepto="' + k.clave + '" data-campo="aplicaA">' + [['INDIVIDUAL', 'Solo con dato propio'], ['TODOS', 'Todos'], ['GERENTES', 'Gerentes'], ['MUJERES', 'Mujeres']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === k.aplicaA ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></td>' +
-            '<td class="sec">' + esc(k.origen) + '</td></tr>';
-        }).join('') + '</tbody></table>';
-    }).join('') + '</section>';
+    var ajustado = function (k) { return est.config.salariales[k] != null; };
+    html += '<section class="tarjeta c12"><h2>Ajustes sobre el libro</h2><p class="sub">Cambian el cálculo en este navegador sin tocar el Excel. Lo marcado como «ajustado» difiere de la hoja CONCEPTOS o PARAMETROS; para que quede fijo, cámbialo en el libro.</p>' +
+      '<h3>Conceptos de pago · ¿es salarial?</h3><table class="datos"><thead><tr><th>Col.</th><th>Concepto</th><th>En el libro</th><th>Salarial</th></tr></thead><tbody>' +
+      est.conceptos.filter(function (k) { return k.tipo === 'MONTO' && k.grupo === 'REMUNERACION'; }).map(function (k) {
+        var enLibro = d.salariales[k.clave] || Costo.CONCEPTOS.find(function (c) { return c.clave === k.clave; }).salarial;
+        return '<tr><td>' + k.col + '</td><td>' + esc(k.nombre) + (ajustado(k.clave) && est.config.salariales[k.clave] !== enLibro ? ' <span class="etq falta">ajustado</span>' : '') + '</td><td class="sec">' + enLibro + '</td>' +
+          '<td><span class="interruptor"><button data-concepto="' + k.clave + '" data-salarial="SI" aria-pressed="' + (k.salarial === 'SI') + '">Sí</button><button data-concepto="' + k.clave + '" data-salarial="NO" aria-pressed="' + (k.salarial !== 'SI') + '">No</button></span></td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<h3>Aportes de ley</h3><table class="datos"><thead><tr><th>Col.</th><th>Aporte</th><th>En el libro</th><th>Porcentaje</th><th>Base</th></tr></thead><tbody>' +
+      est.conceptos.filter(function (k) { return k.tipo === 'PORCENTAJE'; }).map(function (k) {
+        var lib = d.aportes[k.clave] || {}, aj = est.config.aportes[k.clave];
+        return '<tr><td>' + k.col + '</td><td>' + esc(k.nombre) + (aj ? ' <span class="etq falta">ajustado</span>' : '') + '</td><td class="sec">' + (lib.valor != null ? pct(lib.valor, 1) + ' s/ ' + (lib.base === 'REMUNERACION' ? 'remuneración' : 'salario normal') : '—') + '</td>' +
+          '<td><input type="number" step="0.1" data-concepto="' + k.clave + '" data-campo="valorPct" value="' + +(k.valor * 100).toFixed(4) + '"> %</td>' +
+          '<td><select data-concepto="' + k.clave + '" data-campo="base"><option value="SALARIAL"' + (k.base === 'SALARIAL' ? ' selected' : '') + '>Salario normal</option><option value="REMUNERACION"' + (k.base === 'REMUNERACION' ? ' selected' : '') + '>Remuneración total</option></select></td></tr>';
+      }).join('') + '</tbody></table></section>';
 
-  html += '<section class="tarjeta c12"><h2>Datos que faltan</h2><p class="sub">Personas con monto en cada concepto. Los que están en cero se llenan en la hoja DATOS_MANUALES de Costo_Laboral.xlsx o con un monto por defecto arriba.</p><table class="datos"><thead><tr><th>Col.</th><th>Concepto</th><th class="num">Con monto</th><th class="num">Sin monto</th><th>De dónde sale</th></tr></thead><tbody>' +
-    est.faltantes.map(function (x) { return '<tr><td>' + x.col + '</td><td>' + esc(x.nombre) + (x.conDato ? '' : ' <span class="etq falta">sin datos</span>') + '</td><td class="num">' + x.conDato + '</td><td class="num">' + x.sinDato + '</td><td class="sec">' + esc(x.origen) + '</td></tr>'; }).join('') +
-    '</tbody></table></section></div>';
+    var montos = est.conceptos.filter(function (k) { return k.tipo === 'MONTO'; });
+    html += '<section class="tarjeta c12"><h2>Datos que faltan en ' + esc(m.nombre.toLowerCase()) + '</h2><p class="sub">Personas con monto en cada concepto de la hoja del mes</p><table class="datos"><thead><tr><th>Col.</th><th>Concepto</th><th class="num">Con monto</th><th class="num">Sin monto</th><th class="num">Total del mes</th></tr></thead><tbody>' +
+      montos.map(function (k) {
+        var con = est.filas.filter(function (f) { return f[k.clave] > 0; }).length;
+        return '<tr><td>' + k.col + '</td><td>' + esc(k.nombre) + (con ? '' : ' <span class="etq falta">sin datos</span>') + '</td><td class="num">' + con + '</td><td class="num">' + (est.filas.length - con) + '</td><td class="num">' + usd(suma(est.filas, k.clave) / factor(k.clave), 2) + '</td></tr>';
+      }).join('') + '</tbody></table></section>';
+  }
+  html += '</div>';
   $('#contenido').innerHTML = html;
 }
 function cambiarConcepto(clave, campo, valor) {
-  var lista = est.config.conceptos, x = lista.find(function (c) { return c && c.clave === clave; });
-  if (!x) { x = { clave: clave }; lista.push(x); }
-  if (campo === 'valorPct') { x.valor = valor === '' ? '' : Number(valor) / 100; } else x[campo] = valor;
-  guardar(CLAVE_CONFIG, est.config); recalcular();
+  var c = est.config;
+  if (campo === 'salarial') c.salariales[clave] = valor;
+  else {
+    c.aportes[clave] = c.aportes[clave] || {};
+    if (campo === 'valorPct') c.aportes[clave].valor = Number(valor) / 100; else c.aportes[clave][campo] = valor;
+  }
+  guardar(CLAVE_CONFIG, c); recalcular();
 }
 
 /* ---------- exportar ---------- */
@@ -1383,8 +1843,16 @@ document.addEventListener('click', function (e) {
   if ((b = t.closest('.filtro .herr button'))) {
     var dim = b.closest('[data-dim]').dataset.dim; if (b.dataset.accion === 'limpiar') { est.filtros[dim] = []; render(); } return;
   }
-  if (t.id === 'btnRestablecer') { if (confirm('¿Volver a la configuración original (SI/NO, porcentajes, montos y parámetros)?')) { est.config = { conceptos: [], parametros: {} }; guardar(CLAVE_CONFIG, est.config); recalcular(); render(); } return; }
-  if (t.id === 'btnBorrar') { if (confirm('¿Borrar los datos cargados de este navegador? La configuración se conserva.')) { est.datos = null; localStorage.removeItem(CLAVE_DATOS); recalcular(); render(); } return; }
+  if ((b = t.closest('[data-sim-salarial]'))) { var kk = b.dataset.simSalarial, base = est.conceptos.find(function (c) { return c.clave === kk; }).salarial; if (b.dataset.v === base) delete est.sim.salariales[kk]; else est.sim.salariales[kk] = b.dataset.v; render(); return; }
+  if ((b = t.closest('[data-preset]'))) { aplicarPreset(b.dataset.preset); render(); return; }
+  if ((b = t.closest('[data-sim-accion]'))) {
+    var acc = b.dataset.simAccion, claves = filtradas().map(function (f) { return f.clave; });
+    if (acc === 'alcanceFiltro') est.sim.alcance = claves; if (acc === 'alcanceTodos') est.sim.alcance = [];
+    if (acc === 'egresosFiltro') est.sim.egresos.claves = claves; if (acc === 'egresosNinguno') est.sim.egresos.claves = [];
+    render(); return;
+  }
+  if (t.id === 'btnRestablecer') { if (confirm('¿Quitar los ajustes y volver a lo que dice el libro?')) { est.config = { salariales: {}, aportes: {} }; guardar(CLAVE_CONFIG, est.config); recalcular(); render(); } return; }
+  if (t.id === 'btnBorrar') { if (confirm('¿Borrar el libro cargado de este navegador? Los ajustes se conservan.')) { est.datos = null; est.mes = ''; localStorage.removeItem(CLAVE_DATOS); recalcular(); render(); } return; }
   if (t.id === 'btnBajarConfig') { descargar(JSON.stringify(est.config, null, 2), 'costo-laboral-configuracion.json', 'application/json'); return; }
   // cerrar filtros abiertos al hacer clic afuera
   document.querySelectorAll('details.filtro[open]').forEach(function (d) { if (!d.contains(t)) d.open = false; });
@@ -1392,6 +1860,8 @@ document.addEventListener('click', function (e) {
 document.addEventListener('change', function (e) {
   var t = e.target;
   if (t.id === 'archivo') { if (t.files.length) cargarArchivos(Array.from(t.files)); t.value = ''; return; }
+  if (t.id === 'selMes') { est.mes = t.value; recalcular(); render(); return; }
+  if (t.dataset.sim) { cambiarSim(t.dataset.sim, t.value); render(); return; }
   if (t.dataset.sel) { fijar(t.dataset.sel, t.value); render(); return; }
   if (t.closest('details.filtro[data-dim]') && t.type === 'checkbox') {
     var det = t.closest('details'), dim = det.dataset.dim;
@@ -1401,10 +1871,6 @@ document.addEventListener('change', function (e) {
   if (t.dataset.col) {
     est.columnas = Array.from(document.querySelectorAll('[data-col]:checked')).map(function (x) { return x.dataset.col; });
     render(); var dc = document.querySelector('#contenido details.filtro'); if (dc) dc.open = true; return;
-  }
-  if (t.dataset.param) {
-    if (t.value === '') delete est.config.parametros[t.dataset.param]; else est.config.parametros[t.dataset.param] = t.value;
-    guardar(CLAVE_CONFIG, est.config); recalcular(); render(); return;
   }
   if (t.dataset.concepto) { cambiarConcepto(t.dataset.concepto, t.dataset.campo, t.value); render(); }
 });
@@ -1435,9 +1901,10 @@ document.addEventListener('drop', function (e) { e.preventDefault(); if (e.dataT
 /* ---------- inicio ---------- */
 (function iniciar() {
   est.datos = leerGuardado(CLAVE_DATOS);
-  est.config = leerGuardado(CLAVE_CONFIG) || { conceptos: [], parametros: {} };
+  est.config = Object.assign({ salariales: {}, aportes: {} }, leerGuardado(CLAVE_CONFIG) || {});
   var v = leerGuardado(CLAVE_VISTA);
   if (v) Object.keys(v).forEach(function (k) { if (v[k] != null) est[k] = v[k]; });
+  est.sim = Object.assign(simVacio(), est.sim || {});
   recalcular(); render();
 })();
 </script>

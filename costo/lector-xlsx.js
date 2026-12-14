@@ -64,7 +64,7 @@
 
   /**
    * Lee un .xlsx. buf: ArrayBuffer. hojas: nombres a leer (omitido = todas).
-   * Devuelve { nombresHojas: [...], hojas: { NOMBRE: [ {col: valor} ] } }.
+   * Devuelve { nombresHojas: [...], hojas: { NOMBRE: [ {col: valor} ] }, crudas: { NOMBRE: [ [valor, ...] ] } }.
    */
   async function leerExcel(buf, hojas) {
     var zip = abrirZip(buf);
@@ -98,7 +98,7 @@
       estilosFecha.push(FORMATOS_FECHA[id] != null || !!propios[id]);
     });
 
-    var salida = { nombresHojas: lista.map(function (x) { return x.nombre; }), hojas: {} };
+    var salida = { nombresHojas: lista.map(function (x) { return x.nombre; }), hojas: {}, crudas: {} };
     for (var h = 0; h < lista.length; h++) {
       if (hojas && hojas.indexOf(lista[h].nombre) === -1) continue;
       var xml = await leer(lista[h].ruta), filas = [];
@@ -123,6 +123,7 @@
         });
         filas.push(celdas);
       });
+      salida.crudas[lista[h].nombre] = filas;   // filas tal cual (para hojas con el encabezado más abajo)
       var cab = (filas[0] || []).map(function (x) { return x == null ? '' : String(x).trim(); });
       salida.hojas[lista[h].nombre] = filas.slice(1).filter(function (f) {
         return f.some(function (x) { return x !== null && x !== undefined && x !== ''; });

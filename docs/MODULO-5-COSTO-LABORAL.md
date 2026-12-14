@@ -57,3 +57,13 @@ Una fila por colaborador activo en nómina, con la cédula como llave. Todos los
 Los nombres escritos a mano en las listas (hijos, ayuda escolar) se cruzan con el CAC tolerando errores de tipeo; lo que no cruza queda sin cédula y resaltado en amarillo.
 
 Se verificó recalculando el libro con LibreOffice: las 4.152 cifras con fórmula de enero 2027 coinciden con `core/costo.js` (diferencia máxima de 2 centavos por redondeo).
+
+## Dashboard (costo/costo-laboral.html)
+
+Un solo archivo HTML, sin datos adentro. Se abre en el navegador y se carga el libro mensual (`Costo_Laboral_AAAA.xlsx`); el libro queda guardado solo en ese navegador.
+
+- **Lectura:** `costo/libro.js` lee las hojas de mes (ENERO, FEBRERO…: fecha de corte en C2, tasa en C3, encabezados en la fila 7), PARAMETROS, CONCEPTOS e HIJOS. Toma solo los datos de carga; todo lo formulado (edad, antigüedad, alícuotas, aportes, liquidación, totales) se recalcula con `core/costo.js`, igual que el Excel.
+- **Pestañas:** Resumen, Análisis (tabla cruzada con total, promedio, mediana, máximo, mínimo o % del total), Simulador, Mes a mes, Colaboradores y Configuración.
+- **Simulador:** aumento en % (sobre salario, lo salarial, complemento o toda la remuneración), monto fijo por persona, tasa, SI/NO salarial, porcentajes de aportes, salidas (renuncia o despido: costo único, ahorro mensual y meses para recuperarlo) e ingresos. El alcance y las salidas se eligen con los filtros. No modifica el libro.
+- **Configuración:** los SI/NO y los porcentajes se pueden ajustar en el navegador sin tocar el Excel; lo que deba quedar fijo se cambia en el libro.
+- Se regenera con `npm run build:costo` (las pruebas verifican que esté al día).

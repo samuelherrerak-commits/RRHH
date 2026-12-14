@@ -34,9 +34,9 @@ PARAMETROS = [
     ('combo', 20, 'Combo de alimentos: $ por persona al mes'),
     ('precioUtiles', 35, 'Útiles escolares: $ por hijo al año'),
     ('precioJuguete', 50, 'Juguetes: $ por hijo al año'),
-    ('modoAnuales', 'PRORRATEO', 'Útiles y juguetes: PRORRATEO (÷12 cada mes) o MES DE PAGO (completo en su mes)'),
-    ('mesUtiles', 9, 'Mes en que se pagan los útiles (si el modo es MES DE PAGO)'),
-    ('mesJuguetes', 12, 'Mes en que se pagan los juguetes (si el modo es MES DE PAGO)'),
+    ('modoAnuales', 'MES DE PAGO', 'Útiles y juguetes: MES DE PAGO (completo en el mes de compra) o PRORRATEO (÷12 cada mes)'),
+    ('mesUtiles', 6, 'Mes en que se compran los útiles (junio)'),
+    ('mesJuguetes', 11, 'Mes en que se compran los juguetes (noviembre)'),
 ]
 APORTES = [  # clave, nombre, porcentaje, base, nota
     ('ivss', 'IVSS', 0.12, 'SALARIAL', 'Porcentaje del manuscrito'),
@@ -312,7 +312,7 @@ def construir(args):
         razon[k] = p[:1].upper() + p[1:].lower()
     benef = {str(b['clave']): b for b in cac.get('beneficios', [])}
     cesta = float((cac.get('omegaConfig') or {}).get('cestaticket') or 0)
-    variables = variables_bs(cac.get('nominasEspeciales', []), args.variables)
+    variables = variables_bs(cac.get('nominasEspeciales', []), args.variables) if args.variables else {}
     hijos = leer_hijos(args.hijos, cruce) if args.hijos else []
     ayuda = leer_ayuda(args.ayuda or [], cruce)
     ayuda_por = {}
@@ -389,8 +389,9 @@ def hoja_leeme(ws, args):
         '',
         'De dónde salieron los datos de %s %d' % (MESES[args.mes - 1].lower(), args.anio),
         '· Colaboradores, salario en Bs, cestaticket, complemento, vehículo, bono y comisiones en $: CAC.',
-        '· Comisiones en Bs y jornadas especiales: nóminas especiales del CAC de %s (último mes completo), como estimado: reemplázalas con lo real.' % args.variables,
-        '· Ayuda escolar: solicitudes de pago de diciembre 2026 (Prosein y Austral). Combo de alimentos: $20 a todos. Beca: Samuel Herrera $100.',
+        '· Comisiones en Bs y jornadas especiales: se cargan a mano cada mes (columnas naranja en Bs).',
+        '· Ayuda escolar: solicitudes de pago de diciembre 2026 (Prosein y Austral). Combo de alimentos: $20 a todos. Beca: Samuel Herrera $100 al mes.',
+        '· Útiles ($35 por hijo) se compran en junio y juguetes ($50 por hijo) en noviembre: en los demás meses salen en 0 (ver PARAMETROS).',
         '· Hijos: lista de Prosein y Austral con útiles y juguetes. Los padres que no se encontraron en el CAC quedan sin cédula en HIJOS.',
         '· Código GP: del más antiguo al más reciente según la fecha de ingreso; si dos ingresaron el mismo día, va primero la cédula menor.',
     ]
@@ -546,8 +547,9 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args):
     L = letra['costoTotal']
     for r in (FILA_TOT, FILA_CAB):
         ws['%s%d' % (L, r)].font = Font(bold=True, color='FFFFFF' if r == FILA_CAB else '000000', size=12 if r == FILA_TOT else 11)
-    ws['%s%d' % (letra['comisionesBsBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
-    ws['%s%d' % (letra['jornadaBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
+    if args.variables:
+        ws['%s%d' % (letra['comisionesBsBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
+        ws['%s%d' % (letra['jornadaBs'], FILA_CAB)].comment = Comment('Estimado con las nóminas especiales de %s. Reemplazar por lo real del mes.' % args.variables, 'Costo laboral')
 
 
 def hoja_hijos(ws, hijos):
@@ -588,7 +590,7 @@ if __name__ == '__main__':
     ap.add_argument('--anio', type=int, required=True)
     ap.add_argument('--mes', type=int, required=True)
     ap.add_argument('--tasa', type=float, required=True)
-    ap.add_argument('--variables', required=True, help='mes AAAA-MM de las nóminas especiales')
+    ap.add_argument('--variables', help='opcional: mes AAAA-MM de las nóminas especiales para precargar comisiones y jornadas')
     ap.add_argument('--salida', required=True)
     ap.add_argument('--resumen', help='escribe un JSON con el cruce de nombres')
     a = ap.parse_args()
