@@ -83,7 +83,18 @@ function crearRepo(empleadosFilas) {
     recibosDe: (c) => Object.values(st.recibos).filter((r) => r.clave === c).map((r) => ({ ...r })),
     todosRecibos: () => Object.values(st.recibos).map((r) => ({ ...r })),
     reciboPorId: (id) => (st.recibos[id] ? { ...st.recibos[id] } : null),
-    agregarRecibos: (lista) => { lista.forEach((r) => { st.recibos[r.id] = { ...r }; }); },
+    agregarRecibos: (lista) => {
+      const ya = new Set(Object.values(st.recibos).map((r) => r.lote + '|' + r.pagina));
+      const nuevos = lista.filter((r) => { const k = r.lote + '|' + r.pagina; if (ya.has(k)) return false; ya.add(k); return true; });
+      nuevos.forEach((r) => { st.recibos[r.id] = { ...r }; });
+      return nuevos.length;
+    },
+    quitarRecibosRepetidos: (lote) => {
+      const vistos = new Set(); let n = 0;
+      Object.values(st.recibos).filter((r) => r.lote === lote).sort((a, b) => (b.conforme || 0) - (a.conforme || 0) || (b.visto || 0) - (a.visto || 0))
+        .forEach((r) => { if (vistos.has(r.pagina)) { delete st.recibos[r.id]; n++; } else vistos.add(r.pagina); });
+      return n;
+    },
     guardarRecibo: (r) => { st.recibos[r.id] = { ...r }; },
     guardarArchivoRecibo: (nombre, b64) => { const id = 'F' + (++st.seq); st.archivos[id] = { nombre, b64 }; return id; },
     leerArchivoRecibo: (id) => (st.archivos[id] ? st.archivos[id].b64 : ''),

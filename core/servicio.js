@@ -1393,8 +1393,19 @@
       nuevos.push({ id: repo.nuevoIdRecibo(), lote: lote.id, clave: Empleados.claveCedula(emp), nombre: emp.nombre, pagina: Number(it.pagina), archivo: archivo, creado: ctx.ahora(), visto: 0, conforme: 0 });
       hechas[it.pagina] = true;
     }
-    if (nuevos.length) repo.agregarRecibos(nuevos);
-    return ok({ guardados: nuevos.length, cargados: previos.length + nuevos.length });
+    var guardados = nuevos.length ? repo.agregarRecibos(nuevos) : 0;
+    if (typeof guardados !== 'number') guardados = nuevos.length;
+    return ok({ guardados: guardados, cargados: previos.length + guardados });
+  }
+
+  /** Quita las hojas repetidas de una carga (quedan de subidas que se reintentaron). Sirve también en cargas ya publicadas. */
+  function quitarRecibosRepetidos(repo, ctx, token, id) {
+    var s = leerToken(ctx, token, ['RRHH', 'ADMIN']);
+    if (!s) return err('SESION', 'No autorizado.');
+    if (!repo.lotePorId(id)) return err('NO_ENCONTRADO', 'No encontramos esa carga de recibos.');
+    var n = repo.quitarRecibosRepetidos ? repo.quitarRecibosRepetidos(id) : 0;
+    if (n) repo.log('RECIBOS_REPETIDOS', s.clave, id + ' · ' + n + ' quitados');
+    return ok({ quitados: n });
   }
 
   function publicarLote(repo, ctx, token, id) {
@@ -1403,6 +1414,7 @@
     var lote = repo.lotePorId(id);
     if (!lote) return err('NO_ENCONTRADO', 'No encontramos esa carga de recibos.');
     if (lote.estado !== 'BORRADOR') return err('TRANSICION', 'Esa carga ya fue publicada.');
+    if (repo.quitarRecibosRepetidos) repo.quitarRecibosRepetidos(id);   // nunca se publica una hoja dos veces
     var recibos = repo.recibosDeLote(id);
     if (!recibos.length) return err('VACIO', 'Esta carga no tiene recibos.');
     lote.estado = 'PUBLICADO'; lote.publicado = ctx.ahora();
@@ -2592,7 +2604,7 @@
     miPlanificacion: miPlanificacion, guardarMiPlanificacion: guardarMiPlanificacion, equipoPlanificacion: equipoPlanificacion,
     decidirPlanificacion: decidirPlanificacion, panelPlanificacionVac: panelPlanificacionVac, recordarPlanificacionVac: recordarPlanificacionVac,
     misNotificaciones: misNotificaciones, marcarNotificacionesLeidas: marcarNotificacionesLeidas, avisoDePrueba: avisoDePrueba, registrarDispositivo: registrarDispositivo, avisosDiarios: avisosDiarios, idPush: idPush,
-    asignarRecibos: asignarRecibos, crearLoteRecibos: crearLoteRecibos, subirRecibos: subirRecibos, publicarLote: publicarLote, eliminarLote: eliminarLote,
+    asignarRecibos: asignarRecibos, crearLoteRecibos: crearLoteRecibos, subirRecibos: subirRecibos, publicarLote: publicarLote, eliminarLote: eliminarLote, quitarRecibosRepetidos: quitarRecibosRepetidos,
     listarLotes: listarLotes, detalleLote: detalleLote, verReciboRRHH: verReciboRRHH, misRecibos: misRecibos, verRecibo: verRecibo, confirmarRecibo: confirmarRecibo,
     crearPin: crearPin, restablecerPin: restablecerPin, revisarPin: revisarPin,
     miEstadoDeCuenta: miEstadoDeCuenta, solicitarAnticipo: solicitarAnticipo, cancelarAnticipo: cancelarAnticipo,

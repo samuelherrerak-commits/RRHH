@@ -297,6 +297,16 @@ test('recibos de pago y avisos sobre las hojas: Drive, campanita y OneSignal', (
   const lote = e.llamar({ action: 'crearLoteRecibos', token: admin, concepto: 'Nómina 1Q noviembre 2026', empresa: 'PCA', total: 1 }).data;
   const pdf = Buffer.from('%PDF-1.4 recibo de Ana').toString('base64');
   assert.equal(e.llamar({ action: 'subirRecibos', token: admin, lote: lote.id, items: [{ pagina: 1, clave: 'V11111111', pdf }] }).data.guardados, 1);
+  // un reintento que llega con la misma hoja (subida simultánea) no la anota otra vez
+  assert.equal(e.llamar({ action: 'subirRecibos', token: admin, lote: lote.id, items: [{ pagina: 1, clave: 'V11111111', pdf }] }).data.guardados, 0);
+  const vm = require('node:vm');
+  assert.equal(vm.runInContext(`crearRepo_().agregarRecibos([{ id: 'REC-X', lote: '${lote.id}', clave: 'V11111111', nombre: 'X', pagina: 1, archivo: 'nada' }])`, e.ctx), 0);
+  // si ya quedó repetida en la hoja (subidas viejas), «Quitar repetidos» deja una sola
+  const filaRec = e.hojas.RECIBOS.filas[1].slice(); filaRec[0] = 'REC-COPIA'; e.hojas.RECIBOS.appendRow(filaRec);
+  vm.runInContext("invalidar_('RECIBOS')", e.ctx);
+  assert.equal(e.llamar({ action: 'detalleLote', token: admin, id: lote.id }).data.recibos.length, 2);
+  assert.equal(e.llamar({ action: 'quitarRecibosRepetidos', token: admin, id: lote.id }).data.quitados, 1);
+  assert.equal(e.llamar({ action: 'detalleLote', token: admin, id: lote.id }).data.recibos.length, 1);
   const archivo = Object.values(e.drive.archivos)[0];
   const ana0 = entrarTrabajador(e, '11111111');
   const disp = { endpoint: 'https://fcm.googleapis.com/fcm/send/abcdefghijk', p256dh: 'BOr8sXlAXVQnzF4e3NQ1oUPg2Jr7ZQ9xL3z8M2tY5kM', auth: 'k8JV6sjdbhAi-n7Y' };
@@ -330,9 +340,10 @@ test('recibos de pago y avisos sobre las hojas: Drive, campanita y OneSignal', (
 
   // una carga sin confirmaciones se elimina con sus archivos (a la papelera)
   const l2 = e.llamar({ action: 'crearLoteRecibos', token: admin, concepto: 'Prueba', empresa: 'PCA' }).data;
+  const enPapelera = Object.values(e.drive.archivos).filter((a) => a.papelera).length;   // (el del reintento de arriba ya está en la papelera)
   e.llamar({ action: 'subirRecibos', token: admin, lote: l2.id, items: [{ pagina: 1, clave: 'V11111111', pdf }] });
   assert.equal(e.llamar({ action: 'eliminarLote', token: admin, id: l2.id }).ok, true);
-  assert.equal(Object.values(e.drive.archivos).filter((a) => a.papelera).length, 1);
+  assert.equal(Object.values(e.drive.archivos).filter((a) => a.papelera).length, enPapelera + 1);
   assert.equal(e.llamar({ action: 'listarLotes', token: admin }).data.length, 1);
 });
 

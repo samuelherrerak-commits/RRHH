@@ -31,7 +31,7 @@ export async function llamar(action, datos = {}) {
 }
 
 /** Consultas que en Google pueden tardar más (recorren a todo el personal): se les da más tiempo antes de rendirse. */
-const LENTAS = { datosReporte: 90000 };
+const LENTAS = { datosReporte: 90000, subirRecibos: 120000 };   // subir recibos: guardar cada PDF en Drive tarda
 
 /** POST de texto plano al Web App (evita el preflight CORS). Siempre resuelve { ok, data } o { ok:false, code, message }. */
 async function llamarUnaVez(action, datos) {
