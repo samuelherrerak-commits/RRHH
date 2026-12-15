@@ -2008,7 +2008,9 @@ async function pintarDetalleLote(caja, id, filtro = 'todos') {
   if (!r.ok) { caja.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
   const { lote, recibos } = r.data;
   const lista = recibos.filter((x) => filtro === 'todos' || (filtro === 'sinabrir' ? !x.visto : !x.conforme));
-  caja.innerHTML = `<div class="fila">
+  const porHoja = {}; recibos.forEach((x) => { porHoja[x.pagina] = (porHoja[x.pagina] || 0) + 1; });
+  const repetidos = Object.values(porHoja).reduce((t, n) => t + (n > 1 ? n - 1 : 0), 0);
+  caja.innerHTML = `${repetidos ? `<div class="error-msg">Hay <b>${repetidos}</b> hoja(s) repetida(s) en esta carga (la misma hoja asignada dos veces). <button class="btn btn-chico" id="quitar-rep">Quitar repetidos</button></div>` : ''}<div class="fila">
       <label>Mostrar <select id="filtro-lote"><option value="todos">Todos (${recibos.length})</option><option value="sinabrir">Sin abrir (${recibos.filter((x) => !x.visto).length})</option><option value="sinconf">Sin «Recibí conforme» (${recibos.filter((x) => !x.conforme).length})</option></select></label>
       <button class="btn btn-sec btn-chico" id="csv-lote">Descargar Excel (CSV)</button></div>
     <div class="tabla-caja"><table><thead><tr><th>Colaborador</th><th>Visto</th><th>Recibí conforme</th><th></th></tr></thead><tbody>
@@ -2017,6 +2019,12 @@ async function pintarDetalleLote(caja, id, filtro = 'todos') {
         <td>${x.conforme ? `<span class="chip chip-ok">✓</span> ${fechaHoraMin(x.conforme)}` : '<span class="chip chip-neutro">Pendiente</span>'}</td>
         <td><button class="btn btn-sec btn-chico" data-pdf="${esc(x.id)}">PDF</button></td></tr>`).join('') || '<tr><td colspan="4" class="vacio">Nadie en este filtro.</td></tr>'}
     </tbody></table></div>`;
+  caja.querySelector('#quitar-rep')?.addEventListener('click', (e) => conBoton(e.currentTarget, async () => {
+    const x = await llamar('quitarRecibosRepetidos', { id });
+    if (!x.ok) return toast(x.message);
+    toast(`${x.data.quitados} recibo(s) repetido(s) quitado(s).`);
+    pintarDetalleLote(caja, id, filtro);
+  }));
   const sel = caja.querySelector('#filtro-lote');
   sel.value = filtro;
   sel.addEventListener('change', () => pintarDetalleLote(caja, id, sel.value));

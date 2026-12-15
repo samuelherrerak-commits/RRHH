@@ -6,7 +6,7 @@
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-10.2';
+var VERSION = '2026-12-15.1';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Servicio'];
 
@@ -126,6 +126,7 @@ var RUTAS_RRHH = {
   subirRecibos: function (repo, ctx, d) { return Servicio.subirRecibos(repo, ctx, d.token, d); },
   publicarLote: function (repo, ctx, d) { return Servicio.publicarLote(repo, ctx, d.token, d.id); },
   eliminarLote: function (repo, ctx, d) { return Servicio.eliminarLote(repo, ctx, d.token, d.id); },
+  quitarRecibosRepetidos: function (repo, ctx, d) { return Servicio.quitarRecibosRepetidos(repo, ctx, d.token, d.id); },
   listarLotes: function (repo, ctx, d) { return Servicio.listarLotes(repo, ctx, d.token); },
   detalleLote: function (repo, ctx, d) { return Servicio.detalleLote(repo, ctx, d.token, d.id); },
   verReciboRRHH: function (repo, ctx, d) { return Servicio.verReciboRRHH(repo, ctx, d.token, d.id); },
@@ -767,9 +768,41 @@ function crearRepo_() {
     recibosDe: function (clave) { return leer_('RECIBOS').map(recibo_).filter(function (r) { return r.clave === clave; }); },
     reciboPorId: function (id) { return leer_('RECIBOS').map(recibo_).filter(function (r) { return r.id === id; })[0] || null; },
     agregarRecibos: function (lista) {
+      // con el candado y leyendo la hoja de nuevo: si un reintento ya anotó esa hoja del lote, no se anota otra vez
       var lock = LockService.getScriptLock();
       lock.waitLock(20000);
-      try { agregarFilas_('RECIBOS', lista); } finally { lock.releaseLock(); }
+      try {
+        invalidar_('RECIBOS');
+        var ya = {};
+        leer_('RECIBOS').forEach(function (f) { ya[texto_(f.lote) + '|' + texto_(f.pagina)] = true; });
+        var nuevos = lista.filter(function (r) {
+          var k = r.lote + '|' + r.pagina;
+          if (ya[k]) { try { DriveApp.getFileById(r.archivo).setTrashed(true); } catch (e) { /* sin archivo */ } return false; }
+          ya[k] = true; return true;
+        });
+        agregarFilas_('RECIBOS', nuevos);
+        return nuevos.length;
+      } finally { lock.releaseLock(); }
+    },
+    quitarRecibosRepetidos: function (loteId) {
+      // deja la primera fila de cada hoja del lote (la que la persona pudo haber visto o firmado) y borra las demás
+      var lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try {
+        invalidar_('RECIBOS');
+        var filas = leer_('RECIBOS'), grupos = {}, borrar = {};
+        filas.forEach(function (f) { if (texto_(f.lote) === loteId) (grupos[texto_(f.pagina)] = grupos[texto_(f.pagina)] || []).push(f); });
+        Object.keys(grupos).forEach(function (p) {
+          var g = grupos[p];
+          if (g.length < 2) return;
+          // se queda la que tenga «Recibí conforme» o «visto»; si ninguna, la primera
+          g.sort(function (a, b) { return (Number(b.conforme) || 0) - (Number(a.conforme) || 0) || (Number(b.visto) || 0) - (Number(a.visto) || 0) || a._fila - b._fila; });
+          g.slice(1).forEach(function (f) { borrar[f._fila] = true; try { DriveApp.getFileById(texto_(f.archivo)).setTrashed(true); } catch (e) { /* sin archivo */ } });
+        });
+        var n = Object.keys(borrar).length;
+        if (n) quitarFilas_('RECIBOS', function (f) { return borrar[f._fila]; });
+        return n;
+      } finally { lock.releaseLock(); }
     },
     guardarRecibo: function (r) { escribirFila_('RECIBOS', r); },
     guardarArchivoRecibo: function (nombre, b64) {
