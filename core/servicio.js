@@ -631,6 +631,7 @@
     var r = {};
     if (Number(p.vacAnticipacionMin) > 0) r.anticipacionMin = Number(p.vacAnticipacionMin);
     if (Number(p.vacAnticipacionMax) > 0) r.anticipacionMax = Number(p.vacAnticipacionMax);
+    if (p.vacAnticipoMax !== undefined && p.vacAnticipoMax !== '' && !isNaN(Number(p.vacAnticipoMax))) r.anticipoMax = Number(p.vacAnticipoMax);   // 0 = no se permite adelantar
     return Object.assign({}, Vacaciones.REGLAS, r);
   }
 
@@ -638,8 +639,9 @@
   function contextoVac(repo, ctx, emp) {
     var clave = Empleados.claveCedula(emp), hoy = hoyCaracas(ctx);
     var periodos = Vacaciones.periodosDeEmpleado(Vacaciones.deObjeto(emp.fechaIngreso), repo.vacPeriodosDe(clave), hoy);
-    var solicitudes = repo.vacSolicitudesDe(clave);
-    return { clave: clave, hoy: hoy, periodos: periodos, solicitudes: solicitudes, saldo: Vacaciones.saldo(periodos, solicitudes) };
+    var solicitudes = repo.vacSolicitudesDe(clave), saldo = Vacaciones.saldo(periodos, solicitudes);
+    saldo.anticipo = Vacaciones.periodoAnticipable(Vacaciones.deObjeto(emp.fechaIngreso), periodos, solicitudes, reglasVac(repo.parametros()));
+    return { clave: clave, hoy: hoy, periodos: periodos, solicitudes: solicitudes, saldo: saldo };
   }
 
   /** info: clave → { nombre, empresa } (de nombresPorClave). */
@@ -652,6 +654,7 @@
       // constancia de aprobación (solo cuando RRHH la registró)
       registrada: s.registrada || 0, numeroConstancia: s.numeroConstancia || '', pendientesDespues: s.pendientesDespues || null,
       planificada: s.planificada || '',   // 'SI' / 'NO' frente a la planificación aprobada ('' si no tenía)
+      anticipados: Vacaciones.diasAnticipados(s),   // días adelantados de un período aún no cumplido
     };
   }
 
@@ -698,6 +701,7 @@
       tieneJefe: !!jefe, reglas: reglasVac(repo.parametros()),
     });
     if (!v.ok) return err('VALIDACION', v.errores.join(' '));
+    if (v.calculo.anticipados && !(datos && datos.aceptaAnticipo)) return err('VALIDACION', 'Confirma que aceptas adelantar ' + v.calculo.anticipados + ' días del período ' + v.calculo.anticipo.periodo + '.');
     var planVigente = planAprobadoDe(repo, c.clave, datos.inicio);
     var sol = {
       planificada: planVigente ? (Planificacion.enPlan({ inicio: datos.inicio, culminacion: v.calculo.culminacion }, planVigente.bloques, feriados) ? 'SI' : 'NO') : '',
@@ -708,7 +712,8 @@
     repo.guardarVacSolicitud(sol);
     repo.log('VACACIONES_SOLICITADA', c.clave, sol.id + ' · ' + sol.dias + ' días desde ' + sol.inicio);
     notificar(repo, ctx, [emp.jefe], { tipo: 'VACACIONES_POR_APROBAR', ruta: 'equipo', titulo: 'Nueva solicitud de vacaciones por aprobar',
-      texto: emp.nombre + ' pide ' + sol.dias + ' día' + (sol.dias === 1 ? '' : 's') + ' desde el ' + fechaCorta(sol.inicio) + '.' });
+      texto: emp.nombre + ' pide ' + sol.dias + ' día' + (sol.dias === 1 ? '' : 's') + ' desde el ' + fechaCorta(sol.inicio)
+        + (v.calculo.anticipados ? ' (' + v.calculo.anticipados + ' anticipados del período ' + v.calculo.anticipo.periodo + ')' : '') + '.' });
     return ok(vistaVac(sol, nombresPorClave(repo)));
   }
 
