@@ -482,3 +482,6 @@ details.item[open] { gap: var(--s3); }
 .vac-q-empresa[open] > summary::after { transform: rotate(90deg); }
 .vac-q-nombre { font-weight: 700; font-size: 18px; margin-right: auto; }
 .vac-q-empresa .tabla-caja, .vac-q-empresa .fila { margin: 0 18px 16px; }
+
+.check-anticipo { display:flex; gap:8px; align-items:flex-start; margin:6px 0 10px; font-size:.92rem; }
+.check-anticipo input { margin-top:3px; }

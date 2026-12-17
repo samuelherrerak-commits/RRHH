@@ -76,7 +76,7 @@ test('validación: anticipación de 15 a 20 días, día hábil, sin adelantar, s
   assert.match(V.validarSolicitud({ inicio: '2026-11-12', dias: 5 }, c).errores[0], /entre el 13\/11\/2026 y el 18\/11\/2026/);   // 14 días: muy pronto
   assert.match(V.validarSolicitud({ inicio: '2026-11-19', dias: 5 }, c).errores[0], /entre/);                                  // 21 días: muy lejos
   assert.match(V.validarSolicitud({ inicio: '2026-11-14', dias: 5 }, c).errores[0], /día hábil/);                               // sábado
-  assert.match(V.validarSolicitud({ inicio: '2026-11-13', dias: 26 }, c).errores[0], /adelantar/);
+  assert.match(V.validarSolicitud({ inicio: '2026-11-13', dias: 26 }, c).errores[0], /Solo tienes 25 días pendientes\.$/);
   assert.match(V.validarSolicitud({ inicio: '2026-11-13', dias: 2.5 }, c).errores[0], /cuántos días/);
   assert.match(V.validarSolicitud({ inicio: '2026-11-13', dias: 5 }, { ...c, tieneJefe: false }).errores[0], /jefe directo/);
   const otra = { estado: 'PENDIENTE_JEFE', inicio: '2026-11-16', culminacion: '2026-11-20', imputacion: [] };
@@ -135,4 +135,29 @@ test('cierre: una fila sin cédula se conserva con su nombre (para identificarla
     ['', '', 'TOTALES', 99, 99],
   ]);
   assert.deepEqual(r.personas, [{ cedula: '', nombre: 'MARIA TERESA CENCI', periodos: [{ periodo: '2025-2026', correspondientes: 22, disfrutadosPrevios: 0 }] }]);
+});
+
+test('vacaciones anticipadas: lo que falta se adelanta del período en curso, con tope', () => {
+  const per = V.periodosDeEmpleado('2022-03-10', cierre, '2026-10-29');
+  const sal = V.saldo(per, []);
+  sal.anticipo = V.periodoAnticipable('2022-03-10', per, [], {});
+  assert.deepEqual(sal.anticipo, { periodo: '2026-2027', correspondientes: 19, aniversario: '2027-03-10', usados: 0, disponibles: 15 });
+  const c = { hoy: '2026-10-29', feriados: FER, saldo: sal, solicitudes: [], tieneJefe: true };
+  const v = V.validarSolicitud({ inicio: '2026-11-13', dias: 30 }, c);
+  assert.equal(v.ok, true, v.errores.join());
+  assert.equal(v.calculo.anticipados, 5);
+  const ult = v.calculo.imputacion[v.calculo.imputacion.length - 1];
+  assert.deepEqual(ult, { periodo: '2026-2027', dias: 5, pagaPeriodo: true, diasDelPeriodo: 19, anticipado: true });
+  assert.match(V.validarSolicitud({ inicio: '2026-11-13', dias: 41 }, c).errores[0], /adelantar hasta 15 del período 2026-2027 \(máximo 40/);
+  // con 10 ya adelantados en otra solicitud solo quedan 5
+  const previa = { estado: 'APROBADA_JEFE', inicio: '2026-12-01', culminacion: '2026-12-01', imputacion: [{ periodo: '2026-2027', dias: 10, anticipado: true }] };
+  const a2 = V.periodoAnticipable('2022-03-10', per, [previa], {});
+  assert.equal(a2.disponibles, 5);
+  assert.equal(V.diasAnticipados(previa), 10);
+  // tope 0: no se permite adelantar
+  assert.equal(V.periodoAnticipable('2022-03-10', per, [], { anticipoMax: 0 }), null);
+  // al cumplir el aniversario el período aparece y ya trae descontados los días adelantados
+  const despues = V.periodosDeEmpleado('2022-03-10', cierre, '2027-03-10');
+  const s2 = V.saldo(despues, [previa]).porPeriodo.find((p) => p.periodo === '2026-2027');
+  assert.equal(s2.pendientes, 9);
 });

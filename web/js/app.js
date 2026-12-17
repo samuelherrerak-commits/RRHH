@@ -379,7 +379,7 @@ async function seccionVacaciones(cont) {
   cont.innerHTML = `${volver()}${esqueleto(3)}`;
   const r = await obtener('datosVacaciones', conToken());
   if (!r.ok) { if (r.code === 'SESION') { toast(r.message); return arrancar(); } cont.innerHTML = `${volver()}<p class="error-msg">${esc(r.message)}</p>`; return; }
-  const d = r.data, s = d.saldo;
+  const d = r.data, s = d.saldo, ant = s.anticipo, maxDias = s.total + (ant ? ant.disponibles : 0);
   const desde = V().sumarDiasTxt(d.hoy, d.reglas.anticipacionMin), hasta = V().sumarDiasTxt(d.hoy, d.reglas.anticipacionMax);
 
   cont.innerHTML = `${volver()}<div id="mi-plan"></div><div class="dos-col"><div class="col">
@@ -387,18 +387,20 @@ async function seccionVacaciones(cont) {
       <h2>Días de vacaciones pendientes</h2>
       <div class="gran">${s.total} día${s.total === 1 ? '' : 's'}</div>
       <p class="suave" style="color:#cfd1d4">Días hábiles por disfrutar, sin contar las solicitudes en trámite.</p>
+      ${ant && ant.disponibles > 0 ? `<p class="suave" style="color:#cfd1d4">Además puedes pedir <b>hasta ${ant.disponibles} día${ant.disponibles === 1 ? '' : 's'} anticipado${ant.disponibles === 1 ? '' : 's'}</b> del período ${esc(ant.periodo)}, que cumples el ${V().corta(ant.aniversario)}.</p>` : ''}
     </section>
     <section class="tarjeta">
       <h2>Solicitar vacaciones</h2>
       ${!d.jefe ? '<p class="error-msg">No tienes jefe directo asignado. Comunícate con Gestión Humana para que lo registren y puedas solicitar.</p>'
-        : s.total < 1 ? '<p class="aviso">No tienes días pendientes por disfrutar en este momento.</p>' : `
+        : maxDias < 1 ? '<p class="aviso">No tienes días pendientes por disfrutar en este momento.</p>' : `
       <p class="suave">Debes pedirlas con ${d.reglas.anticipacionMin} a ${d.reglas.anticipacionMax} días de anticipación: la fecha de inicio puede ser entre el <b>${V().corta(desde)}</b> y el <b>${V().corta(hasta)}</b>. Se cuentan días hábiles (sin fines de semana ni feriados).</p>
       <form id="fv" class="form-vac" novalidate>
         <div class="fila">
           <label class="grow">Fecha de inicio <input type="date" name="inicio" min="${desde}" max="${hasta}" required></label>
-          <label class="grow">Días hábiles <input type="number" name="dias" min="1" max="${s.total}" step="1" inputmode="numeric" placeholder="1 a ${s.total}" required></label>
+          <label class="grow">Días hábiles <input type="number" name="dias" min="1" max="${maxDias}" step="1" inputmode="numeric" placeholder="1 a ${maxDias}" required></label>
         </div>
         <div id="previa-vac" class="previa-vac" hidden></div>
+        <label class="check-anticipo" id="ok-anticipo" hidden><input type="checkbox" name="aceptaAnticipo"> <span></span></label>
         <div class="error-msg" id="err-vac" hidden></div>
         <div><button class="btn" type="submit">Enviar a mi jefe: ${esc(primerNombre(d.jefe.nombre))}</button></div>
       </form>`}
@@ -417,7 +419,7 @@ async function seccionVacaciones(cont) {
         <div class="item">
           <div class="item-cab"><b>${esc(resumenFechas(x).split(' · ')[0])}</b>${chipVac(x.estado)}</div>
           <p class="suave">${esc(resumenFechas(x).split(' · ').slice(1).join(' · '))}</p>
-          <p class="suave">${esc(x.condicion)}${x.estado === 'PENDIENTE_JEFE' && x.jefeNombre ? ` · esperando a ${esc(primerNombre(x.jefeNombre))}` : ''}${chipPlanificada(x)}</p>
+          <p class="suave">${esc(x.condicion)}${x.estado === 'PENDIENTE_JEFE' && x.jefeNombre ? ` · esperando a ${esc(primerNombre(x.jefeNombre))}` : ''}${chipPlanificada(x)}${chipAnticipada(x)}</p>
           ${x.estado === 'RECHAZADA' && x.motivoRechazo ? `<p class="error-msg">Motivo: ${esc(x.motivoRechazo)}</p>` : ''}
           ${x.estado === 'PENDIENTE_JEFE' ? `<div><button class="btn btn-sec btn-chico" data-cancelar-vac="${esc(x.id)}">Cancelar solicitud</button></div>` : ''}
           ${['APROBADA_JEFE', 'REGISTRADA'].includes(x.estado) && x.numeroConstancia ? `<div><button class="btn btn-azul btn-chico" data-pdf-vac="${esc(x.id)}">Descargar constancia de aprobación</button></div>` : ''}
@@ -426,9 +428,9 @@ async function seccionVacaciones(cont) {
 
   const f = cont.querySelector('#fv');
   if (f) {
-    const previa = cont.querySelector('#previa-vac'), err = cont.querySelector('#err-vac');
+    const previa = cont.querySelector('#previa-vac'), err = cont.querySelector('#err-vac'), okAnt = cont.querySelector('#ok-anticipo');
     const calcular = () => {
-      errorEn(err, '');
+      errorEn(err, ''); okAnt.hidden = true;
       const v = V().validarSolicitud({ inicio: f.inicio.value, dias: Number(f.dias.value) },
         { hoy: d.hoy, feriados: d.feriados, saldo: s, solicitudes: d.solicitudes, tieneJefe: !!d.jefe, reglas: d.reglas });
       if (!f.inicio.value || !f.dias.value) { previa.hidden = true; return v; }
@@ -436,8 +438,11 @@ async function seccionVacaciones(cont) {
       const c = v.calculo, pago = detallePago({ imputacion: c.imputacion });
       previa.innerHTML = `<div><span>Sales</span><b>${fechaVac(f.inicio.value)}</b></div><div><span>Último día</span><b>${fechaVac(c.culminacion)}</b></div>
         <div><span>Te reintegras</span><b>${fechaVac(c.reintegro)}</b></div>
-        <p>${esc(c.condicion)}${pago ? `: ${esc(pago)}.` : ' (sin pago: ese período ya se pagó).'}</p>`;
+        <p>${esc(c.condicion)}${pago ? `: ${esc(pago)}.` : ' (sin pago: ese período ya se pagó).'}</p>
+        ${c.anticipados ? `<p class="aviso"><b>${c.anticipados} día${c.anticipados === 1 ? '' : 's'} anticipado${c.anticipados === 1 ? '' : 's'}</b> del período ${esc(c.anticipo.periodo)}. Se descontarán de ese período cuando lo cumplas, el ${V().corta(c.anticipo.aniversario)}.</p>` : ''}`;
       previa.hidden = false;
+      okAnt.hidden = !c.anticipados;
+      if (c.anticipados) okAnt.querySelector('span').textContent = `Acepto adelantar ${c.anticipados} día${c.anticipados === 1 ? '' : 's'} de mi período ${c.anticipo.periodo}.`;
       return v;
     };
     f.inicio.addEventListener('change', calcular); f.dias.addEventListener('input', calcular);
@@ -446,8 +451,9 @@ async function seccionVacaciones(cont) {
       const v = calcular();
       if (!f.inicio.value || !f.dias.value) return errorEn(err, 'Elige la fecha de inicio y cuántos días.');
       if (!v.ok) return;
+      if (v.calculo.anticipados && !f.aceptaAnticipo.checked) return errorEn(err, 'Marca la casilla para aceptar los días anticipados.');
       await conBoton(f.querySelector('button[type=submit]'), async () => {
-        const x = await llamar('solicitarVacaciones', { inicio: f.inicio.value, dias: Number(f.dias.value), ...conToken() });
+        const x = await llamar('solicitarVacaciones', { inicio: f.inicio.value, dias: Number(f.dias.value), aceptaAnticipo: !!v.calculo.anticipados, ...conToken() });
         if (!x.ok) return errorEn(err, x.message);
         toast(`Solicitud enviada a ${primerNombre(d.jefe.nombre)}.`); vistaCuenta(cuenta.cont, cuenta.token, 'vacaciones');
       });
@@ -480,7 +486,7 @@ async function seccionEquipo(cont) {
   if (!r.ok) { toast(r.message); return arrancar(); }
   const { pendientes, recientes, equipo } = r.data;
   const item = (x, acciones = '') => `<div class="item">
-      <div class="item-cab"><div><b>${esc(x.nombre)}</b><p class="suave">${esc(resumenFechas(x))}${chipPlanificada(x)}</p></div>${chipVac(x.estado, ESTADOS_VAC_JEFE)}</div>
+      <div class="item-cab"><div><b>${esc(x.nombre)}</b><p class="suave">${esc(resumenFechas(x))}${chipPlanificada(x)}${chipAnticipada(x)}</p></div>${chipVac(x.estado, ESTADOS_VAC_JEFE)}</div>
       ${x.estado === 'RECHAZADA' && x.motivoRechazo ? `<p class="suave">Motivo: ${esc(x.motivoRechazo)}</p>` : ''}${acciones}</div>`;
   cont.innerHTML = `${volver()}<div class="dos-col"><div class="col">
     <section class="tarjeta"><h2>Vacaciones por aprobar (${pendientes.length})</h2>
@@ -996,8 +1002,8 @@ async function panelVacSolicitudes(panel) {
         const pago = detallePago(x);
         return `<div class="item">
           <div class="item-cab"><div><b>${esc(x.nombre || x.clave)}</b><p class="suave">${esc(x.clave)} · jefe: ${esc(x.jefeNombre || '—')}</p></div>${chipVac(x.estado, ESTADOS_VAC_RRHH)}</div>
-          <p>${esc(resumenFechas(x))}${chipPlanificada(x)}</p>
-          <p class="suave"><b>${esc(x.condicion)}</b>${pago ? ` — ${esc(pago)}` : ''} · ${x.imputacion.map((i) => `${i.dias} del ${i.periodo}`).join(', ')}</p>
+          <p>${esc(resumenFechas(x))}${chipPlanificada(x)}${chipAnticipada(x)}</p>
+          <p class="suave"><b>${esc(x.condicion)}</b>${pago ? ` — ${esc(pago)}` : ''} · ${x.imputacion.map((i) => `${i.dias} del ${i.periodo}${i.anticipado ? ' (anticipados)' : ''}`).join(', ')}</p>
           ${x.nomina ? `<p class="suave">Nómina: ${esc(x.nomina)}</p>` : ''}${x.motivoRechazo ? `<p class="suave">Motivo: ${esc(x.motivoRechazo)}</p>` : ''}
           ${['APROBADA_JEFE', 'REGISTRADA'].includes(x.estado) && x.numeroConstancia ? `<div><button class="btn btn-azul btn-chico" data-pdf-vac="${esc(x.id)}">Constancia de aprobación</button></div>` : ''}
           ${x.estado === 'APROBADA_JEFE' ? `
@@ -1305,6 +1311,7 @@ async function pintarPlanesEquipo(caja) {
   })));
 }
 
+const chipAnticipada = (x) => (x.anticipados ? ` <span class="chip chip-austral" title="Días adelantados de un período que aún no cumple">Anticipada · ${x.anticipados} día${x.anticipados === 1 ? '' : 's'}</span>` : '');
 const chipPlanificada = (x) => (x.planificada === 'NO' ? ' <span class="chip chip-espera">Fuera de lo planificado</span>' : x.planificada === 'SI' ? ' <span class="chip chip-ok">Planificada</span>' : '');
 
 /* ---------- RRHH: constancias emitidas ---------- */

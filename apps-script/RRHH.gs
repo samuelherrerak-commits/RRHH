@@ -919,7 +919,7 @@ var Vacaciones = (function () {
     (function (raiz) {
       'use strict';
     
-      var REGLAS = { anticipacionMin: 15, anticipacionMax: 20, diasBase: 15, diasTope: 30 };
+      var REGLAS = { anticipacionMin: 15, anticipacionMax: 20, diasBase: 15, diasTope: 30, anticipoMax: 15 };
       var ACTIVAS = ['PENDIENTE_JEFE', 'APROBADA_JEFE', 'REGISTRADA'];
       var CON_PAGO = 'Disfrute de días con pago';
       var SIN_PAGO = 'Disfrute';
@@ -1067,10 +1067,32 @@ var Vacaciones = (function () {
       }
     
       /**
+       * Período en curso (el próximo aniversario) del que se pueden adelantar días.
+       * Devuelve { periodo, correspondientes, aniversario, usados, disponibles } o null.
+       * usados: días ya adelantados de ese período en solicitudes activas; disponibles: lo que aún se puede adelantar
+       * (tope: reglas.anticipoMax y los días que le corresponderán en ese período).
+       */
+      function periodoAnticipable(ingreso, periodos, solicitudes, r) {
+        r = Object.assign({}, REGLAS, r || {});
+        if (!esFecha(ingreso) || !(r.anticipoMax > 0)) return null;
+        var yIng = Number(ingreso.slice(0, 4)), mmdd = ingreso.slice(5);
+        var y = periodos && periodos.length ? finPeriodo(periodos[periodos.length - 1].periodo) + 1 : yIng + 1;
+        if (y <= yIng) y = yIng + 1;
+        var periodo = (y - 1) + '-' + y, corresp = diasPorAnios(y - yIng, r), usados = 0;
+        (solicitudes || []).filter(function (x) { return ACTIVAS.indexOf(x.estado) !== -1; }).forEach(function (x) {
+          (x.imputacion || []).forEach(function (i) { if (i.periodo === periodo) usados += Number(i.dias) || 0; });
+        });
+        return {
+          periodo: periodo, correspondientes: corresp, aniversario: y + '-' + (mmdd === '02-29' ? '02-28' : mmdd),
+          usados: usados, disponibles: Math.max(0, Math.min(r.anticipoMax, corresp) - usados),
+        };
+      }
+    
+      /**
        * Reparte `dias` empezando por el período más antiguo con días pendientes.
        * Cada parte dice si con ella se paga el período (primera vez que se disfruta de él).
        */
-      function imputar(saldoActual, dias) {
+      function imputar(saldoActual, dias, anticipo) {
         var resto = dias, partes = [];
         saldoActual.porPeriodo.forEach(function (p) {
           if (resto <= 0 || p.pendientes <= 0) return;
@@ -1078,7 +1100,17 @@ var Vacaciones = (function () {
           partes.push({ periodo: p.periodo, dias: toma, pagaPeriodo: !p.pagado, diasDelPeriodo: p.correspondientes });
           resto -= toma;
         });
+        // lo que falte se adelanta del período en curso (se descuenta solo cuando se cumpla el aniversario)
+        if (resto > 0 && anticipo && anticipo.disponibles >= resto) {
+          partes.push({ periodo: anticipo.periodo, dias: resto, pagaPeriodo: !anticipo.usados, diasDelPeriodo: anticipo.correspondientes, anticipado: true });
+          resto = 0;
+        }
         return resto > 0 ? null : partes;
+      }
+    
+      /** Días adelantados (de un período aún no cumplido) en una solicitud. */
+      function diasAnticipados(sol) {
+        return (sol && sol.imputacion || []).reduce(function (t, i) { return t + (i.anticipado ? Number(i.dias) || 0 : 0); }, 0);
       }
     
       function condicion(imputacion) {
@@ -1100,7 +1132,12 @@ var Vacaciones = (function () {
         var desde = sumarDiasTxt(c.hoy, r.anticipacionMin), hasta = sumarDiasTxt(c.hoy, r.anticipacionMax);
         if (inicio < desde || inicio > hasta) e.push('La fecha de inicio debe estar entre el ' + corta(desde) + ' y el ' + corta(hasta) + ' (de ' + r.anticipacionMin + ' a ' + r.anticipacionMax + ' días de anticipación).');
         else if (!esHabil(inicio, conjunto(c.feriados))) e.push('La fecha de inicio debe ser un día hábil (no fin de semana ni feriado).');
-        if (dias > c.saldo.total) e.push('Solo tienes ' + c.saldo.total + ' días pendientes. Por ahora no se pueden adelantar días.');
+        var ant = c.saldo.anticipo, adelanta = Math.max(0, dias - c.saldo.total);
+        if (adelanta > 0 && !(ant && ant.disponibles >= adelanta)) {
+          e.push('Solo tienes ' + c.saldo.total + ' días pendientes' + (ant && ant.disponibles > 0
+            ? ' y puedes adelantar hasta ' + ant.disponibles + ' del período ' + ant.periodo + ' (máximo ' + (c.saldo.total + ant.disponibles) + ' días).'
+            : (ant ? ' y ya adelantaste todos los días permitidos del período ' + ant.periodo + '.' : '.')));
+        }
         if (e.length) return { ok: false, errores: e };
     
         var fin = culminacion(inicio, dias, c.feriados);
@@ -1108,8 +1145,9 @@ var Vacaciones = (function () {
           return ACTIVAS.indexOf(s.estado) !== -1 && !(fin < s.inicio || inicio > s.culminacion);
         })[0];
         if (choca) return { ok: false, errores: ['Se cruza con otra solicitud tuya (del ' + corta(choca.inicio) + ' al ' + corta(choca.culminacion) + ').'] };
-        var imp = imputar(c.saldo, dias);
-        return { ok: true, errores: [], calculo: { culminacion: fin, reintegro: siguienteHabil(fin, c.feriados), imputacion: imp, condicion: condicion(imp) } };
+        var imp = imputar(c.saldo, dias, ant);
+        return { ok: true, errores: [], calculo: { culminacion: fin, reintegro: siguienteHabil(fin, c.feriados), imputacion: imp, condicion: condicion(imp),
+          anticipados: adelanta, anticipo: adelanta ? { periodo: ant.periodo, aniversario: ant.aniversario } : null } };
       }
     
       /* ---------- Constancia de aprobación ---------- */
@@ -1181,7 +1219,7 @@ var Vacaciones = (function () {
         aDia: aDia, deDia: deDia, sumarDiasTxt: sumarDiasTxt, esFecha: esFecha, deObjeto: deObjeto, corta: corta,
         esHabil: function (txt, feriados) { return esHabil(txt, conjunto(feriados)); },
         contarHabiles: contarHabiles, culminacion: culminacion, siguienteHabil: siguienteHabil,
-        diasPorAnios: diasPorAnios, periodosDeEmpleado: periodosDeEmpleado, saldo: saldo, imputar: imputar, condicion: condicion,
+        diasPorAnios: diasPorAnios, periodosDeEmpleado: periodosDeEmpleado, saldo: saldo, imputar: imputar, periodoAnticipable: periodoAnticipable, diasAnticipados: diasAnticipados, condicion: condicion,
         validarSolicitud: validarSolicitud, mapearCierre: mapearCierre,
         serialExcel: serialExcel, numeroConstancia: numeroConstancia, pendientesTras: pendientesTras, pascua: pascua, feriadosVenezuela: feriadosVenezuela,
       };
@@ -2930,6 +2968,7 @@ var Servicio = (function () {
         var r = {};
         if (Number(p.vacAnticipacionMin) > 0) r.anticipacionMin = Number(p.vacAnticipacionMin);
         if (Number(p.vacAnticipacionMax) > 0) r.anticipacionMax = Number(p.vacAnticipacionMax);
+        if (p.vacAnticipoMax !== undefined && p.vacAnticipoMax !== '' && !isNaN(Number(p.vacAnticipoMax))) r.anticipoMax = Number(p.vacAnticipoMax);   // 0 = no se permite adelantar
         return Object.assign({}, Vacaciones.REGLAS, r);
       }
     
@@ -2937,8 +2976,9 @@ var Servicio = (function () {
       function contextoVac(repo, ctx, emp) {
         var clave = Empleados.claveCedula(emp), hoy = hoyCaracas(ctx);
         var periodos = Vacaciones.periodosDeEmpleado(Vacaciones.deObjeto(emp.fechaIngreso), repo.vacPeriodosDe(clave), hoy);
-        var solicitudes = repo.vacSolicitudesDe(clave);
-        return { clave: clave, hoy: hoy, periodos: periodos, solicitudes: solicitudes, saldo: Vacaciones.saldo(periodos, solicitudes) };
+        var solicitudes = repo.vacSolicitudesDe(clave), saldo = Vacaciones.saldo(periodos, solicitudes);
+        saldo.anticipo = Vacaciones.periodoAnticipable(Vacaciones.deObjeto(emp.fechaIngreso), periodos, solicitudes, reglasVac(repo.parametros()));
+        return { clave: clave, hoy: hoy, periodos: periodos, solicitudes: solicitudes, saldo: saldo };
       }
     
       /** info: clave → { nombre, empresa } (de nombresPorClave). */
@@ -2951,6 +2991,7 @@ var Servicio = (function () {
           // constancia de aprobación (solo cuando RRHH la registró)
           registrada: s.registrada || 0, numeroConstancia: s.numeroConstancia || '', pendientesDespues: s.pendientesDespues || null,
           planificada: s.planificada || '',   // 'SI' / 'NO' frente a la planificación aprobada ('' si no tenía)
+          anticipados: Vacaciones.diasAnticipados(s),   // días adelantados de un período aún no cumplido
         };
       }
     
@@ -2997,6 +3038,7 @@ var Servicio = (function () {
           tieneJefe: !!jefe, reglas: reglasVac(repo.parametros()),
         });
         if (!v.ok) return err('VALIDACION', v.errores.join(' '));
+        if (v.calculo.anticipados && !(datos && datos.aceptaAnticipo)) return err('VALIDACION', 'Confirma que aceptas adelantar ' + v.calculo.anticipados + ' días del período ' + v.calculo.anticipo.periodo + '.');
         var planVigente = planAprobadoDe(repo, c.clave, datos.inicio);
         var sol = {
           planificada: planVigente ? (Planificacion.enPlan({ inicio: datos.inicio, culminacion: v.calculo.culminacion }, planVigente.bloques, feriados) ? 'SI' : 'NO') : '',
@@ -3007,7 +3049,8 @@ var Servicio = (function () {
         repo.guardarVacSolicitud(sol);
         repo.log('VACACIONES_SOLICITADA', c.clave, sol.id + ' · ' + sol.dias + ' días desde ' + sol.inicio);
         notificar(repo, ctx, [emp.jefe], { tipo: 'VACACIONES_POR_APROBAR', ruta: 'equipo', titulo: 'Nueva solicitud de vacaciones por aprobar',
-          texto: emp.nombre + ' pide ' + sol.dias + ' día' + (sol.dias === 1 ? '' : 's') + ' desde el ' + fechaCorta(sol.inicio) + '.' });
+          texto: emp.nombre + ' pide ' + sol.dias + ' día' + (sol.dias === 1 ? '' : 's') + ' desde el ' + fechaCorta(sol.inicio)
+            + (v.calculo.anticipados ? ' (' + v.calculo.anticipados + ' anticipados del período ' + v.calculo.anticipo.periodo + ')' : '') + '.' });
         return ok(vistaVac(sol, nombresPorClave(repo)));
       }
     
@@ -5222,7 +5265,7 @@ var Servicio = (function () {
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-08.2';
+var VERSION = '2026-12-17.1';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Perfil', 'Ari', 'Servicio'];
 
