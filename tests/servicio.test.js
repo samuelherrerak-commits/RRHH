@@ -779,3 +779,18 @@ test('constancia dirigida a una institución: una vigente por destinatario', () 
   assert.deepEqual(S.misConstancias(repo, ctx, t).data.map((c) => c.destinatario).sort(), ['', 'Banco Nacional de Crédito', 'Embajada de España']);
   assert.equal(S.verificarConstancia(repo, ctx, b.data.id).data.destinatario, 'Banco Nacional de Crédito');
 });
+
+test('vacaciones anticipadas: hay que aceptarlas y quedan marcadas para el jefe y RRHH', () => {
+  const { repo, ctx, yo, jefa } = conVacaciones();
+  const d = S.datosVacaciones(repo, ctx, yo).data;
+  assert.ok(d.saldo.anticipo && d.saldo.anticipo.disponibles > 0);
+  const dias = d.saldo.total + 3;
+  const sin = S.solicitarVacaciones(repo, ctx, yo, { inicio: '2026-11-13', dias });
+  assert.equal(sin.ok, false);
+  assert.match(sin.message, /Confirma que aceptas adelantar 3 días/);
+  const r = S.solicitarVacaciones(repo, ctx, yo, { inicio: '2026-11-13', dias, aceptaAnticipo: true });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.data.anticipados, 3);
+  assert.equal(S.equipoVacaciones(repo, ctx, jefa).data.pendientes[0].anticipados, 3);
+  assert.equal(S.datosVacaciones(repo, ctx, yo).data.saldo.anticipo.disponibles, d.saldo.anticipo.disponibles - 3);
+});
