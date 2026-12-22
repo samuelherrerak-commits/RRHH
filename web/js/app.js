@@ -2051,6 +2051,8 @@ const usd = (n) => '$' + (Number(n) || 0).toLocaleString('es-VE', { minimumFract
 const pct = (x) => (Number(x) * 100).toLocaleString('es-VE', { maximumFractionDigits: 2 }) + ' %';
 const NOMBRE_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const etiquetaMes = (m) => `${NOMBRE_MES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+/** Nombre legible para los archivos de Omega: «Cestaticket 2Q diciembre 2026 PCA.txt». */
+const nombreArchivoOmega = (concepto, quincena, mes, empresa, ext = 'txt') => `${concepto} ${quincena}Q ${etiquetaMes(mes)} ${empresa}.${ext}`;
 const etiquetaQ = (q) => `${q.quincena}.ª quincena de ${etiquetaMes(q.mes)}`;
 const numVe = (v) => (String(v).trim() === '' ? '' : Number(String(v).replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')));
 let omegaUI = { vista: 'inicio', id: '', lote: '', buscar: '', filtro: '' };
@@ -2271,7 +2273,7 @@ function pintarLoteOmega(panel, d) {
     const h = new Date(Date.now() - 4 * 3600e3);
     const a = window.Omega.archivoDeposito({ razonSocial: d.empresa.razonSocial, rif: d.empresa.rif, fecha: { y: h.getUTCFullYear(), m: h.getUTCMonth() + 1, d: h.getUTCDate() }, lineas: d.lineas });
     if (a.error) { toast(a.error); return; }
-    descargarTexto(a.nombre, a.contenido);
+    descargarTexto(nombreArchivoOmega(l.tipo === 'CESTATICKET' ? 'Cestaticket' : 'Transferencia', q.quincena, q.mes, l.empresa), a.contenido);
     toast(`Archivo generado: ${a.beneficiarios} beneficiarios por ${bs(a.total)}.`);
   });
   panel.querySelector('#om-xls').addEventListener('click', (e) => conBoton(e.currentTarget, async () => {
@@ -2287,7 +2289,7 @@ function pintarLoteOmega(panel, d) {
     XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(filas), 'Detalle');
     XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([['Lote', l.nombre], ['Quincena', etiquetaQ(q)], ['Tasa', q.tasa], ['Personas', r.personas], ['Monto del lote', r.totales.subtotal],
       [`Comisión (${pct(p.comision)})`, r.totales.comision], [`IVA (${pct(p.iva)})`, r.totales.iva], [`Retención (${pct(p.retencion)})`, r.totales.retencion], ['Total a pagar a Omega', r.totales.totalPagar]]), 'Totales');
-    XLSX.writeFile(libro, `Omega-${l.id}-${q.mes}-${q.quincena}Q.xlsx`);
+    XLSX.writeFile(libro, nombreArchivoOmega(l.tipo === 'CESTATICKET' ? 'Cestaticket' : 'Transferencia', q.quincena, q.mes, l.empresa, 'xlsx'));
   }));
 }
 
@@ -3615,9 +3617,11 @@ async function vistaNuevosBeneficiarios(panel) {
       (r.errores || []).forEach((x) => panel.querySelector(`[data-fila="${CSS.escape(sel[x.fila - 1].clave)}"]`)?.classList.add('fila-error'));
       return errorEn(err, r.errores ? 'Revisa: ' + [...new Set(r.errores.map((x) => `${sel[x.fila - 1].nombre}: ${x.texto}`))].slice(0, 8).join(' · ') : r.error);
     }
-    descargarTexto(r.nombre, r.contenido);
-    if (confirm(`Se descargó «${r.nombre}» con ${r.beneficiarios} beneficiario(s). ¿Marcarlos como registrados en Omega para que no se vuelvan a proponer?`)) {
-      const x = await llamar('omegaMarcarRegistrados', { empresa: nuevosUI.empresa, claves: sel.map((p) => p.clave), archivo: r.nombre, correo: panel.querySelector('#nb-correo').value, nombreArchivo: panel.querySelector('#nb-nom').value });
+    const hq = new Date(Date.now() - 4 * 3600e3), mesHoy = `${hq.getUTCFullYear()}-${String(hq.getUTCMonth() + 1).padStart(2, '0')}`;
+    const nombreNb = nombreArchivoOmega('Nuevos ingresos', hq.getUTCDate() <= 15 ? 1 : 2, mesHoy, nuevosUI.empresa);
+    descargarTexto(nombreNb, r.contenido);
+    if (confirm(`Se descargó «${nombreNb}» con ${r.beneficiarios} beneficiario(s). ¿Marcarlos como registrados en Omega para que no se vuelvan a proponer?`)) {
+      const x = await llamar('omegaMarcarRegistrados', { empresa: nuevosUI.empresa, claves: sel.map((p) => p.clave), archivo: nombreNb, correo: panel.querySelector('#nb-correo').value, nombreArchivo: panel.querySelector('#nb-nom').value });
       if (!x.ok) return toast(x.message);
       nuevosUI.datos = null; toast('Listo: quedaron marcados como registrados.'); vistaNuevosBeneficiarios(panel);
     }
