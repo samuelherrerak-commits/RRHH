@@ -365,10 +365,26 @@ var Empleados = (function () {
        * la empresa fideicomiso). Lo que no viene en el detalle pasa a "Inactivo"
        * (el detalle solo trae activos), sin borrarse.
        */
-      function fusionarDetalle(existentes, filas) {
+      /**
+       * ¿El archivo es el detalle completo? Lo es si trae al menos la mitad de los activos de nómina (o hay 5 activos o menos).
+       * Si es parcial (por ejemplo, solo los ingresos nuevos), nadie pasa a inactivo.
+       */
+      function esDetalleCompleto(existentes, filas) {
+        var enArchivo = {};
+        filas.forEach(function (f) { var c = parsearCedula(f.cedula); enArchivo[c.letra + c.numero] = true; });
+        var activos = existentes.filter(function (e) { return e.estado !== 'Inactivo' && !e.fueraNomina; });
+        if (activos.length <= 5) return true;
+        var vienen = activos.filter(function (e) { return enArchivo[claveCedula(e)]; }).length;
+        return vienen >= activos.length * 0.5;
+      }
+    
+      /** opciones.inactivar (por defecto true): pasar a inactivo a quien no venga en el archivo. */
+      function fusionarDetalle(existentes, filas, opciones) {
+        var inactivar = !(opciones && opciones.inactivar === false);
         var porClave = {};
         existentes.forEach(function (e) { porClave[claveCedula(e)] = e; });
         var vistos = {}, resumen = { agregados: 0, actualizados: 0, inactivados: 0 };
+        if (!inactivar) { resumen.parcial = true; resumen.noVinieron = 0; }
         var salida = existentes.map(function (e) { return Object.assign({}, e); });
         var idx = {};
         salida.forEach(function (e, i) { idx[claveCedula(e)] = i; });
@@ -395,7 +411,8 @@ var Empleados = (function () {
         });
     
         salida.forEach(function (e) {
-          if (!vistos[claveCedula(e)] && e.estado !== 'Inactivo' && !e.fueraNomina) { e.estado = 'Inactivo'; resumen.inactivados++; }
+          if (vistos[claveCedula(e)] || e.estado === 'Inactivo' || e.fueraNomina) return;
+          if (inactivar) { e.estado = 'Inactivo'; resumen.inactivados++; } else resumen.noVinieron++;
         });
         return { empleados: salida, resumen: resumen };
       }
@@ -569,7 +586,7 @@ var Empleados = (function () {
         normalizarNombre: normalizarNombre, parsearCedula: parsearCedula, verificadorRif: verificadorRif, estadoEnEspanol: estadoEnEspanol,
         empresaDesdeDetalle: empresaDesdeDetalle, empresaFideicomiso: empresaFideicomiso,
         claveCedula: claveCedula, empleadoDesdeDetalle: empleadoDesdeDetalle,
-        fusionarDetalle: fusionarDetalle, similitud: similitud, cruzarPorNombre: cruzarPorNombre,
+        fusionarDetalle: fusionarDetalle, esDetalleCompleto: esDetalleCompleto, similitud: similitud, cruzarPorNombre: cruzarPorNombre,
         generarAlertas: generarAlertas, detectarNuevosYRetirados: detectarNuevosYRetirados,
       };
       if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -3116,7 +3133,8 @@ var Servicio = (function () {
           return valida;
         });
         if (!filas.length) return err('VALIDACION', 'Ninguna fila trae una cédula válida.');
-        var r = Empleados.fusionarDetalle(repo.todosEmpleados(), filas);
+        var existentes = repo.todosEmpleados();
+        var r = Empleados.fusionarDetalle(existentes, filas, { inactivar: Empleados.esDetalleCompleto(existentes, filas) });
         var jefes = asignarJefesDelDetalle(r.empleados, filas, usuariosNoEmpleados(repo, r.empleados));
         repo.guardarEmpleados(r.empleados);
         var revisar = r.empleados.filter(function (e) { return e.revisarCedula && e.estado !== 'Inactivo'; })
@@ -3790,7 +3808,8 @@ var Servicio = (function () {
         if (!Array.isArray(filas) || !filas.length) return err('VALIDACION', 'El archivo no trae empleados.');
         var validas = filas.filter(function (f) { var c = Empleados.parsearCedula(f.cedula); return c.numero && c.numero.length >= 5; });
         var antes = {}; repo.todosEmpleados().forEach(function (e) { antes[Empleados.claveCedula(e)] = e; });
-        var r = Empleados.fusionarDetalle(repo.todosEmpleados(), validas), fecha = function (f) { return f ? ('0' + f.d).slice(-2) + '/' + ('0' + f.m).slice(-2) + '/' + f.y : ''; };
+        var todos = repo.todosEmpleados(), completo = Empleados.esDetalleCompleto(todos, validas);
+        var r = Empleados.fusionarDetalle(todos, validas, { inactivar: completo }), fecha = function (f) { return f ? ('0' + f.d).slice(-2) + '/' + ('0' + f.m).slice(-2) + '/' + f.y : ''; };
         var ingresos = [], reingresos = [], egresos = [];
         r.empleados.forEach(function (e) {
           var k = Empleados.claveCedula(e), a = antes[k], x = { clave: k, nombre: e.nombre, organizacion: e.organizacion || '', puesto: e.puesto || '', empresa: Empleados.empresaFideicomiso(e), ingreso: fecha(e.fechaIngreso) };
@@ -3798,7 +3817,7 @@ var Servicio = (function () {
           else if (a.estado === 'Inactivo' && e.estado !== 'Inactivo') reingresos.push(x);
           else if (a.estado !== 'Inactivo' && e.estado === 'Inactivo') egresos.push(x);
         });
-        return ok({ filas: validas.length, sinCedula: filas.length - validas.length, ingresos: ingresos, reingresos: reingresos, egresos: egresos, actualizados: r.resumen.actualizados });
+        return ok({ filas: validas.length, sinCedula: filas.length - validas.length, ingresos: ingresos, reingresos: reingresos, egresos: egresos, actualizados: r.resumen.actualizados, parcial: !completo, noVinieron: r.resumen.noVinieron || 0 });
       }
     
       /** Vacaciones con pago (aprobadas por el jefe o registradas) que se pagan en esta quincena. */
@@ -4878,7 +4897,7 @@ var Servicio = (function () {
    ========================================================== */
 
 // Cambia este número cuando publiques una versión nueva; así se comprueba desde el navegador cuál está activa.
-var VERSION = '2026-12-17.1';
+var VERSION = '2026-12-22.1';
 var AVISO_CODIGO = 'El proyecto de Apps Script no tiene el código completo. Copia el archivo apps-script/RRHH.gs del repositorio (más de 80 KB y 1.500 líneas; no uses src/api.gs), pégalo como único archivo y publica una nueva versión.';
 var MODULOS = ['Calculo', 'Empleados', 'Prestaciones', 'Exportes', 'Constancia', 'Vacaciones', 'Aportes', 'Recibos', 'Planificacion', 'Omega', 'Comisiones', 'Servicio'];
 

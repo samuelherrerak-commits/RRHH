@@ -1450,7 +1450,8 @@ async function panelEmpleados(panel) {
         const nac = r.data.conNacimiento == null ? '<div class="error-msg">El Apps Script de esta hoja no está actualizado: no guardó las fechas de nacimiento. Pega la versión nueva de RRHH.gs y vuelve a cargar el Detalle.</div>'
           : conNac && !r.data.conNacimiento ? '<div class="error-msg">No se guardó ninguna fecha de nacimiento. Revisa que el Apps Script esté actualizado.</div>'
           : `<div class="aviso">Fecha de nacimiento (cumpleaños): <b>${r.data.conNacimiento}</b> de ${r.data.activos} empleados activos.</div>`;
-        previa.innerHTML = `<div class="aviso"><b>${x.agregados}</b> agregados · <b>${x.actualizados}</b> actualizados · <b>${x.inactivados}</b> pasaron a inactivos · ${total} en total.</div>${nac}
+        previa.innerHTML = `<div class="aviso"><b>${x.agregados}</b> agregados · <b>${x.actualizados}</b> actualizados · <b>${x.inactivados}</b> pasaron a inactivos · ${total} en total.</div>
+          ${x.parcial ? `<div class="aviso">El archivo trae solo una parte del personal, así que <b>no se inactivó a nadie</b> (${x.noVinieron} activos no venían en el archivo y siguen activos). Para registrar egresos, carga el detalle completo.</div>` : ''}${nac}
           ${sinCedula.length ? `<div class="error-msg"><b>${sinCedula.length} fila${sinCedula.length === 1 ? '' : 's'} sin cédula válida no se importaron:</b> ${sinCedula.map(esc).join(', ')}. Si es un directivo que no es empleado (como la CEO), no hace falta que esté en el detalle: créale su usuario de RRHH en la hoja.</div>` : ''}
           ${jefes && jefes.traeColumna ? `<div class="aviso">Jefe directo asignado a <b>${jefes.asignados}</b> empleados.${jefes.sinJefeEnArchivo ? ` ${jefes.sinJefeEnArchivo} vienen sin jefe en el archivo.` : ''}</div>` : ''}
           ${nf.length ? `<div class="error-msg"><b>Jefes que no se encontraron entre los empleados</b> (esas personas conservan el jefe que tenían; asígnalo abajo):
@@ -2900,7 +2901,8 @@ async function pasoDetalleQ(ctx) {
       previa.innerHTML = `<div class="revision-nom"><b>${x.filas} empleados en el archivo</b>${m.omitidas ? `<span class="suave">${m.omitidas} filas de conteo o vacías ignoradas.</span>` : ''}
         <h3>Ingresos (${x.ingresos.length})</h3>${lista(x.ingresos) || '<p class="suave">Ninguno.</p>'}
         ${x.reingresos.length ? `<h3>Reingresos (${x.reingresos.length})</h3>${lista(x.reingresos)}` : ''}
-        <h3>Egresos (${x.egresos.length})</h3><p class="suave">Estaban activos y ya no vienen en el detalle.</p>${lista(x.egresos) || '<p class="suave">Ninguno.</p>'}
+        ${x.parcial ? `<h3>Egresos</h3><p class="aviso">El archivo trae solo una parte del personal: no se inactiva a nadie (${x.noVinieron} activos no vienen en él y siguen activos). Para registrar egresos, carga el detalle completo.</p>`
+          : `<h3>Egresos (${x.egresos.length})</h3><p class="suave">Estaban activos y ya no vienen en el detalle.</p>${lista(x.egresos) || '<p class="suave">Ninguno.</p>'}`}
         <p class="suave">${x.actualizados} personas se actualizan (cargo, organización, sueldo…).</p>
         <div class="fila"><button class="btn" id="conf-det">Confirmar y cargar</button></div></div>`;
       previa.querySelector('#conf-det').addEventListener('click', (e) => conBoton(e.currentTarget, async () => {
