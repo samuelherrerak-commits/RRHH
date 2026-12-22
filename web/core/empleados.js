@@ -197,10 +197,26 @@
    * la empresa fideicomiso). Lo que no viene en el detalle pasa a "Inactivo"
    * (el detalle solo trae activos), sin borrarse.
    */
-  function fusionarDetalle(existentes, filas) {
+  /**
+   * ¿El archivo es el detalle completo? Lo es si trae al menos la mitad de los activos de nómina (o hay 5 activos o menos).
+   * Si es parcial (por ejemplo, solo los ingresos nuevos), nadie pasa a inactivo.
+   */
+  function esDetalleCompleto(existentes, filas) {
+    var enArchivo = {};
+    filas.forEach(function (f) { var c = parsearCedula(f.cedula); enArchivo[c.letra + c.numero] = true; });
+    var activos = existentes.filter(function (e) { return e.estado !== 'Inactivo' && !e.fueraNomina; });
+    if (activos.length <= 5) return true;
+    var vienen = activos.filter(function (e) { return enArchivo[claveCedula(e)]; }).length;
+    return vienen >= activos.length * 0.5;
+  }
+
+  /** opciones.inactivar (por defecto true): pasar a inactivo a quien no venga en el archivo. */
+  function fusionarDetalle(existentes, filas, opciones) {
+    var inactivar = !(opciones && opciones.inactivar === false);
     var porClave = {};
     existentes.forEach(function (e) { porClave[claveCedula(e)] = e; });
     var vistos = {}, resumen = { agregados: 0, actualizados: 0, inactivados: 0 };
+    if (!inactivar) { resumen.parcial = true; resumen.noVinieron = 0; }
     var salida = existentes.map(function (e) { return Object.assign({}, e); });
     var idx = {};
     salida.forEach(function (e, i) { idx[claveCedula(e)] = i; });
@@ -227,7 +243,8 @@
     });
 
     salida.forEach(function (e) {
-      if (!vistos[claveCedula(e)] && e.estado !== 'Inactivo' && !e.fueraNomina) { e.estado = 'Inactivo'; resumen.inactivados++; }
+      if (vistos[claveCedula(e)] || e.estado === 'Inactivo' || e.fueraNomina) return;
+      if (inactivar) { e.estado = 'Inactivo'; resumen.inactivados++; } else resumen.noVinieron++;
     });
     return { empleados: salida, resumen: resumen };
   }
@@ -401,7 +418,7 @@
     normalizarNombre: normalizarNombre, parsearCedula: parsearCedula, verificadorRif: verificadorRif, estadoEnEspanol: estadoEnEspanol,
     empresaDesdeDetalle: empresaDesdeDetalle, empresaFideicomiso: empresaFideicomiso,
     claveCedula: claveCedula, empleadoDesdeDetalle: empleadoDesdeDetalle,
-    fusionarDetalle: fusionarDetalle, similitud: similitud, cruzarPorNombre: cruzarPorNombre,
+    fusionarDetalle: fusionarDetalle, esDetalleCompleto: esDetalleCompleto, similitud: similitud, cruzarPorNombre: cruzarPorNombre,
     generarAlertas: generarAlertas, detectarNuevosYRetirados: detectarNuevosYRetirados,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
