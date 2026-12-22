@@ -2334,6 +2334,9 @@ async function vistaBeneficiosOmega(panel) {
     <section class="tarjeta"><div><h2>Beneficios de Omega Transferencia</h2><p class="suave">Sube el Excel de complemento de alimentación (columnas «Cédula», «Monto de complemento de alimentación aprobado» y, si las trae, «Ayuda de vehículo», «Bono especial» y «Comisiones garantizadas»). Reemplaza la lista completa. Los cambios se aplican a los lotes que aún no estén validados.</p></div>
       <div class="fila"><label class="grow">Excel <input type="file" id="arch-om" accept=".xlsx,.xls,.csv"></label><label class="grow" id="lbl-hoja-om" hidden>Hoja <select id="hoja-om"></select></label></div>
       <div id="previa-om"></div></section>
+    <section class="tarjeta"><div><h2>Agregar o cambiar a una persona</h2><p class="suave">Para ingresos nuevos o un ajuste puntual, sin volver a cargar el Excel. Busca entre los colaboradores activos y coloca sus montos en $.</p></div>
+      <label>Buscar <input type="search" id="buscar-om" placeholder="Nombre o cédula" autocomplete="off"></label>
+      <div id="res-om" class="lista"></div></section>
     <section class="tarjeta"><h2>${lista.length} personas</h2><p class="suave">Al mes: complemento ${usd(suma('complemento'))} · vehículo ${usd(suma('vehiculo'))} · bono ${usd(suma('bono'))} · comisiones ${usd(suma('comisiones'))}.</p>
       <div class="tabla-caja"><table class="tabla-omega"><thead><tr><th>Colaborador</th><th class="num">Complemento</th><th class="num">Vehículo</th><th class="num">Bono</th><th class="num">Comisiones</th><th></th></tr></thead><tbody>
       ${lista.map((b) => `<tr><td><b>${esc(b.nombre)}</b><br><span class="suave">${esc(b.clave)}</span></td>${['complemento', 'vehiculo', 'bono', 'comisiones'].map((k) => `<td class="num">${b[k] ? usd(b[k]) : '<span class="suave">—</span>'}</td>`).join('')}
@@ -2341,6 +2344,30 @@ async function vistaBeneficiosOmega(panel) {
   panel.querySelector('[data-om-volver]').addEventListener('click', () => irOmega(panel, { vista: 'inicio' }));
   panel.querySelectorAll('[data-editar-om]').forEach((b) => b.addEventListener('click', () => editarBeneficioOmega(panel, lista.find((x) => x.clave === b.dataset.editarOm))));
   activarCargaOmega(panel);
+  const buscar = panel.querySelector('#buscar-om'), res = panel.querySelector('#res-om');
+  let espera = null, turno = 0;
+  buscar.addEventListener('input', () => {
+    clearTimeout(espera);
+    const q = buscar.value.trim();
+    if (q.length < 3) { res.innerHTML = q ? '<p class="suave">Escribe al menos 3 letras o números.</p>' : ''; return; }
+    espera = setTimeout(async () => {
+      const mio = ++turno;
+      res.innerHTML = '<p class="suave">Buscando…</p>';
+      const r = await llamar('listarEmpleados', { buscar: q });
+      if (mio !== turno) return;
+      if (!r.ok) { res.innerHTML = `<p class="error-msg">${esc(r.message)}</p>`; return; }
+      const activos = r.data.empleados.filter((e) => e.estado !== 'Inactivo').slice(0, 15);
+      res.innerHTML = activos.length ? activos.map((e) => {
+        const ya = lista.find((x) => x.clave === e.clave);
+        return `<div class="item"><div class="item-cab"><div><b>${esc(e.nombre)}</b><p class="suave">${esc(e.clave)} · ${esc(e.empresa || '')}${e.puesto ? ` · ${esc(e.puesto)}` : ''}${ya ? ' · ya tiene beneficios' : ''}</p></div>
+          <button class="btn ${ya ? 'btn-sec' : ''} btn-chico" data-agregar-om="${esc(e.clave)}">${ya ? 'Editar' : 'Agregar'}</button></div></div>`;
+      }).join('') : '<p class="vacio">No hay colaboradores activos con ese nombre o cédula.</p>';
+      res.querySelectorAll('[data-agregar-om]').forEach((b) => b.addEventListener('click', () => {
+        const e = activos.find((x) => x.clave === b.dataset.agregarOm);
+        editarBeneficioOmega(panel, lista.find((x) => x.clave === e.clave) || { clave: e.clave, nombre: e.nombre });
+      }));
+    }, 300);
+  });
 }
 
 function activarCargaOmega(panel) {
