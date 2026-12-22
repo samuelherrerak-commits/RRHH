@@ -151,3 +151,19 @@ test('jefe por nombre: exacto, abreviado (palabras), ambiguo o no encontrado', (
   assert.equal(E.resolverJefe('BETSY RODRIGUEZ', emps).tipo, 'no_encontrado');
   assert.equal(E.mapearDetalle([{ 'Cédula': 'V1', 'Nombre Socio del Negocio': 'A', 'JEFE DIRECTO': ' BETSY  RODRIGUEZ ' }]).filas[0].jefeNombre, 'BETSY RODRIGUEZ');
 });
+
+test('detalle parcial (solo un ingreso): no inactiva al resto', () => {
+  const S = require('../core/servicio.js');
+  const filas = Array.from({ length: 10 }, (_, i) => ({ cedula: 'V1000000' + i, nombre: 'Persona ' + i }));
+  const base = E.fusionarDetalle([], filas).empleados;
+  assert.equal(E.esDetalleCompleto(base, [{ cedula: 'V20000000', nombre: 'Nuevo' }]), false);
+  assert.equal(E.esDetalleCompleto(base, filas.slice(0, 5)), true);     // la mitad: es el detalle completo con 5 egresos
+  const r = E.fusionarDetalle(base, [{ cedula: 'V20000000', nombre: 'Nuevo' }], { inactivar: false });
+  assert.equal(r.resumen.inactivados, 0);
+  assert.equal(r.resumen.noVinieron, 10);
+  assert.equal(r.resumen.agregados, 1);
+  assert.equal(r.empleados.filter((e) => e.estado !== 'Inactivo').length, 11);
+  assert.equal(E.fusionarDetalle(base, filas.slice(0, 8)).resumen.inactivados, 2);
+  assert.equal(E.esDetalleCompleto(base.slice(0, 5), []), true);   // 5 activos o menos: se toma como completo
+  assert.ok(S);
+});

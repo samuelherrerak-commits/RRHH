@@ -872,7 +872,8 @@
       return valida;
     });
     if (!filas.length) return err('VALIDACION', 'Ninguna fila trae una cédula válida.');
-    var r = Empleados.fusionarDetalle(repo.todosEmpleados(), filas);
+    var existentes = repo.todosEmpleados();
+    var r = Empleados.fusionarDetalle(existentes, filas, { inactivar: Empleados.esDetalleCompleto(existentes, filas) });
     var jefes = asignarJefesDelDetalle(r.empleados, filas, usuariosNoEmpleados(repo, r.empleados));
     repo.guardarEmpleados(r.empleados);
     var revisar = r.empleados.filter(function (e) { return e.revisarCedula && e.estado !== 'Inactivo'; })
@@ -1546,7 +1547,8 @@
     if (!Array.isArray(filas) || !filas.length) return err('VALIDACION', 'El archivo no trae empleados.');
     var validas = filas.filter(function (f) { var c = Empleados.parsearCedula(f.cedula); return c.numero && c.numero.length >= 5; });
     var antes = {}; repo.todosEmpleados().forEach(function (e) { antes[Empleados.claveCedula(e)] = e; });
-    var r = Empleados.fusionarDetalle(repo.todosEmpleados(), validas), fecha = function (f) { return f ? ('0' + f.d).slice(-2) + '/' + ('0' + f.m).slice(-2) + '/' + f.y : ''; };
+    var todos = repo.todosEmpleados(), completo = Empleados.esDetalleCompleto(todos, validas);
+    var r = Empleados.fusionarDetalle(todos, validas, { inactivar: completo }), fecha = function (f) { return f ? ('0' + f.d).slice(-2) + '/' + ('0' + f.m).slice(-2) + '/' + f.y : ''; };
     var ingresos = [], reingresos = [], egresos = [];
     r.empleados.forEach(function (e) {
       var k = Empleados.claveCedula(e), a = antes[k], x = { clave: k, nombre: e.nombre, organizacion: e.organizacion || '', puesto: e.puesto || '', empresa: Empleados.empresaFideicomiso(e), ingreso: fecha(e.fechaIngreso) };
@@ -1554,7 +1556,7 @@
       else if (a.estado === 'Inactivo' && e.estado !== 'Inactivo') reingresos.push(x);
       else if (a.estado !== 'Inactivo' && e.estado === 'Inactivo') egresos.push(x);
     });
-    return ok({ filas: validas.length, sinCedula: filas.length - validas.length, ingresos: ingresos, reingresos: reingresos, egresos: egresos, actualizados: r.resumen.actualizados });
+    return ok({ filas: validas.length, sinCedula: filas.length - validas.length, ingresos: ingresos, reingresos: reingresos, egresos: egresos, actualizados: r.resumen.actualizados, parcial: !completo, noVinieron: r.resumen.noVinieron || 0 });
   }
 
   /** Vacaciones con pago (aprobadas por el jefe o registradas) que se pagan en esta quincena. */
