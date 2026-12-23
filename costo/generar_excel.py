@@ -369,23 +369,40 @@ def rango_meses(texto):
     return sorted(set(out))
 
 
+# Libro de PRUEBA: quién cobra qué, por CARGO (no por departamento), para que se parezca a la realidad.
+# (patrón del cargo, moneda, mínimo y máximo de la comisión del mes en $)
+COMISION_POR_CARGO = [
+    (r'^ASESOR COMERCIAL', 'BS', 180, 420),             # tiendas: comisión por venta, en Bs
+    (r'^EJECUTIVO DE VENTAS$', 'BS', 250, 450),
+    (r'^JEFE DE SALA', 'BS', 150, 280),
+    (r'^EJECUTIVO DE VENTAS CORPORATIVAS', 'USD', 300, 800),
+    (r'^EJECUTIVO DE VENTAS AUSTRAL', 'USD', 300, 800),  # al mayor
+    (r'^COORDINADOR DE VENTAS EXTERNAS', 'USD', 400, 700),
+    (r'^GERENTE DE VENTAS CORPORATIVAS', 'USD', 500, 1000),
+]
+# cargos operativos que hacen jornadas especiales (inventarios, despachos, guardias)
+JORNADA_POR_CARGO = r'^(AYUDANTE|MONTACARGUISTA|CHOFER|ENCARGADO DE ALMACEN|ASISTENTE DE SEGURIDAD|OPERARIA DE MANTENIMIENTO|ASISTENTE DE MANTENIMIENTO|SUPERVISOR DE ALMACEN)'
+
+
 def datos_prueba(emps, meses, args):
-    """Montos FICTICIOS para probar el tablero: comisiones a los comerciales, jornadas a logística,
+    """Montos FICTICIOS para probar el tablero: comisiones solo a los cargos de venta, jornadas a los cargos operativos,
     bonificación trimestral a jefes y gerentes, tasa que sube cada mes y algunas salidas en el año."""
     import random
     rnd = random.Random(args.prueba)
-    estacion = [0.85, 0.8, 0.95, 0.9, 1.0, 1.05, 0.95, 1.0, 1.1, 1.05, 1.2, 1.6]
+    estacion = [0.85, 0.8, 0.95, 0.9, 1.0, 1.05, 0.95, 1.0, 1.1, 1.05, 1.2, 1.6]       # tiendas: picos en noviembre y diciembre
+    estacion_corp = [0.9, 0.95, 1.05, 1.0, 1.0, 1.05, 0.95, 0.95, 1.05, 1.05, 1.1, 1.15]  # ventas corporativas y al mayor
+    prob_jornada = [0.6, 0.35, 0.35, 0.35, 0.35, 0.4, 0.35, 0.35, 0.4, 0.4, 0.65, 0.75]   # inventario en enero, temporada al cierre
     tasas = {m: round(args.tasa * 1.032 ** (m - 1), 2) for m in meses}
     tienda, ventas, jornada, jefes = {}, {}, set(), set()
     for e in emps:
-        p, d, k = norm(e.get('puesto')), norm(e.get('departamento')), e['clave']
-        if re.search(r'GERENTE|JEFE|DIRECTOR|COORDINADOR', p):
+        p, k = re.sub(r'\s+', ' ', norm(e.get('puesto'))).strip(), e['clave']
+        if re.search(r'GERENTE|GERENDE|JEFE|DIRECTOR|COORDINADOR', p):
             jefes.add(k)
-        if re.search(r'MENOR', d) or re.search(r'ASESOR', p):
-            tienda[k] = rnd.uniform(90, 260) if k in jefes else rnd.uniform(120, 380)
-        elif re.search(r'VENTA|CORPORATIV|MAYOR', p + ' ' + d):
-            ventas[k] = rnd.uniform(300, 900)
-        if re.search(r'LOGIST|ALMAC|SERVICIOS GENERALES|SEGURIDAD', d) or re.search(r'ALMAC|CHOFER|AYUDANTE|MOTORIZADO|DESPACH', p):
+        for patron, moneda, lo, hi in COMISION_POR_CARGO:
+            if re.search(patron, p):
+                (tienda if moneda == 'BS' else ventas)[k] = rnd.uniform(lo, hi)
+                break
+        if re.search(JORNADA_POR_CARGO, p):
             jornada.add(k)
     candidatos = [e['clave'] for e in emps if e['clave'] not in jefes]
     salidas = {k: rnd.randint(3, 11) for k in rnd.sample(candidatos, min(6, len(candidatos)))}
@@ -397,9 +414,9 @@ def datos_prueba(emps, meses, args):
         for k, base in tienda.items():
             x.setdefault(k, {})['comisionesBsBs'] = round(base * f * rnd.uniform(0.85, 1.15) * tasa, 2)
         for k, base in ventas.items():
-            x.setdefault(k, {})['comisionesUsd'] = round(base * f * rnd.uniform(0.8, 1.2), 2)
+            x.setdefault(k, {})['comisionesUsd'] = round(base * estacion_corp[m - 1] * rnd.uniform(0.8, 1.2), 2)
         for k in jornada:
-            if rnd.random() < (0.7 if m == 12 else 0.45):
+            if rnd.random() < prob_jornada[m - 1]:
                 x.setdefault(k, {})['jornadaBs'] = round(rnd.uniform(25, 90) * tasa, 2)
         if m % 3 == 0:
             for k in jefes:
