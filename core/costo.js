@@ -66,7 +66,8 @@
   var CONCEPTOS = [
     m('salario', '14', 'Salario', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · EMPLEADOS.salarioMensual (Bs ÷ tasa)'),
     m('cestaticket', '15', 'Cestaticket', 'REMUNERACION', 'NO', 'MENSUAL', 'TODOS', 'CAC · OMEGA_CONFIG.cestaticket'),
-    m('bonoEspecial', '16', 'Bono especial', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.bono'),
+    m('bonoEspecial', '16', 'Bono especial en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'Cuadro de HC (bono especial en $); si no está, CAC · OMEGA_BENEFICIOS.bono'),
+    m('bonificacionEspecialBs', '16b', 'Bonificación especial en Bs', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'Carga manual en Bs (÷ tasa)'),
     m('complementoAlimentacion', '17', 'Complemento alimentación', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.complemento'),
     m('comisionesBs', '18a', 'Comisiones en Bs', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de comisiones del mes de referencia (Bs ÷ tasa)'),
     m('comisionesUsd', '18b', 'Comisiones en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.comisiones'),

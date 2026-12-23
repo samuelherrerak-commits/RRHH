@@ -18,7 +18,7 @@
     'Código': 'codigo', 'C.I.': 'cedula', 'Nombre': 'nombre', 'Empresa': 'empresa', 'Localidad': 'localidad', 'Dirección': 'direccion',
     'Gerencia': 'gerencia', 'Cargo': 'cargo', 'Nivel del cargo': 'nivel', 'Fecha de ingreso': 'fechaIngreso', 'Sexo': 'sexo',
     'Fecha de nacimiento': 'fechaNacimiento',
-    'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Complemento alimentación': 'complementoAlimentacion',
+    'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Bono especial en $': 'bonoEspecial', 'Bonificación especial (Bs)': 'bonificacionEspecialBsBs', 'Complemento alimentación': 'complementoAlimentacion',
     'Comisiones (Bs)': 'comisionesBsBs', 'Comisiones en $': 'comisionesUsd', 'Ayuda uso de vehículo': 'ayudaVehiculo', 'Jornada especial (Bs)': 'jornadaBs',
     'Bonificación trimestral': 'bonificacionTrimestral', 'Bonificación anual': 'bonificacionAnual', 'Estacionamiento': 'estacionamiento',
     'Póliza de salud gerentes': 'polizaSaludGerentes', 'Póliza de vehículo gerentes': 'polizaVehiculoGerentes', 'Beca colaborador': 'beca',
@@ -28,7 +28,7 @@
     'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
   };
   var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento'];
-  var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial' };
+  var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial', bonificacionEspecialBsBs: 'bonificacionEspecialBs' };
 
   /* PARAMETROS del libro → parámetros del motor */
   var PARAM_MOTOR = {

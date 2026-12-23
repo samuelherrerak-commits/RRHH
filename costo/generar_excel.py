@@ -49,7 +49,8 @@ APORTES = [  # clave, nombre, porcentaje, base, nota
 ]
 # conceptos de pago: clave, nombre, salarial por defecto
 CONCEPTOS = [
-    ('salario', 'Salario', 'SI'), ('cestaticket', 'Cestaticket', 'NO'), ('bonoEspecial', 'Bono especial', 'NO'),
+    ('salario', 'Salario', 'SI'), ('cestaticket', 'Cestaticket', 'NO'), ('bonoEspecial', 'Bono especial en $', 'NO'),
+    ('bonificacionEspecialBs', 'Bonificación especial en Bs', 'NO'),
     ('complementoAlimentacion', 'Complemento alimentación', 'NO'), ('comisionesBs', 'Comisiones en Bs', 'SI'),
     ('comisionesUsd', 'Comisiones en $', 'NO'), ('ayudaVehiculo', 'Ayuda uso de vehículo', 'NO'),
     ('jornadaEspecial', 'Jornada especial', 'SI'), ('bonificacionTrimestral', 'Bonificación trimestral', 'SI'),
@@ -81,7 +82,9 @@ COLUMNAS = [
     ('salarioBs', '', 'Salario (Bs)', 'B', '#,##0.00', None),
     ('salario', '14', 'Salario', 'F', 'M', 'IFERROR({salarioBs}/TASA,0)'),
     ('cestaticket', '15', 'Cestaticket', 'V', 'M', None),
-    ('bonoEspecial', '16', 'Bono especial', 'V', 'M', None),
+    ('bonoEspecial', '16', 'Bono especial en $', 'V', 'M', None),
+    ('bonificacionEspecialBsBs', '', 'Bonificación especial (Bs)', 'B', '#,##0.00', None),
+    ('bonificacionEspecialBs', '16b', 'Bonificación especial en Bs (en $)', 'F', 'M', 'IFERROR({bonificacionEspecialBsBs}/TASA,0)'),
     ('complementoAlimentacion', '17', 'Complemento alimentación', 'V', 'M', None),
     ('comisionesBsBs', '', 'Comisiones (Bs)', 'B', '#,##0.00', None),
     ('comisionesBs', '18a', 'Comisiones en Bs (en $)', 'F', 'M', 'IFERROR({comisionesBsBs}/TASA,0)'),
@@ -148,7 +151,7 @@ COLUMNAS = [
     ('totalLeyes', '', 'Total aportes de ley', 'F', 'M', '{pensiones}+{fona}+{ciencia}+{deporte}'),
     ('costoTotal', '', 'COSTO TOTAL DEL MES', 'F', 'M', '{totalEmpresa}+{totalBeneficios}+{totalLeyes}'),
 ]
-REMUNERACION = ['salario', 'cestaticket', 'bonoEspecial', 'complementoAlimentacion', 'comisionesBs', 'comisionesUsd', 'ayudaVehiculo',
+REMUNERACION = ['salario', 'cestaticket', 'bonoEspecial', 'bonificacionEspecialBs', 'complementoAlimentacion', 'comisionesBs', 'comisionesUsd', 'ayudaVehiculo',
                 'jornadaEspecial', 'bonificacionTrimestral', 'bonificacionAnual', 'estacionamiento']
 
 FILA_NUM, FILA_FLAG, FILA_CAB, FILA_TOT, FILA0 = 5, 6, 7, 4, 8
@@ -300,6 +303,50 @@ def leer_ayuda(rutas, cruce):
     return out
 
 
+def cedula_rif(v):
+    """V326950480 (RIF: ceros a la izquierda y dígito verificador) o V-32.695.048 → V32695048."""
+    s = re.sub(r'[^0-9A-Za-z]', '', str(v or '')).upper()
+    if not s:
+        return ''
+    letra, dig = (s[0], s[1:]) if s[0].isalpha() else ('V', s)
+    if not dig.isdigit():
+        return ''
+    if len(dig) == 9:
+        dig = dig[:-1]
+    return letra + str(int(dig))
+
+
+def leer_cuadro(ruta, cruce, emps):
+    """Del cuadro de HC toma solo el bono especial en $ y el nivel del cargo, por cédula (o por nombre si la cédula no cuadra)."""
+    wb = load_workbook(ruta, data_only=True, read_only=True)
+    por_clave = {e['clave']: e for e in emps}
+    out = {}
+    for ws in wb.worksheets:
+        filas = list(ws.iter_rows(values_only=True))
+        cab = next((i for i, f in enumerate(filas[:15]) if f and 'Cédula' in [str(x).strip() for x in f if x]), None)
+        if cab is None:
+            continue
+        h = [str(x).strip() if x else '' for x in filas[cab]]
+        ic, inom, iniv = h.index('Cédula'), next(i for i, x in enumerate(h) if x.startswith('Nombre')), h.index('Nivel del Cargo')
+        ibono = next(i for i, x in enumerate(h) if x.lower().startswith('bono especial'))
+        for f in filas[cab + 1:]:
+            if not f or not f[inom] or not str(f[inom]).strip():
+                continue
+            e = por_clave.get(cedula_rif(f[ic]))
+            if not e:
+                e, _ = cruce.buscar(str(f[inom]))
+            if not e:
+                continue
+            try:
+                bono = float(f[ibono] or 0)
+            except (TypeError, ValueError):
+                bono = 0.0
+            nivel = f[iniv]
+            out[e['clave']] = {'bono': bono, 'nivel': None if nivel in (None, '') else str(nivel)}
+        break
+    return out
+
+
 def construir(args):
     cac = json.load(open(args.cac))
     emps = [e for e in cac['empleados'] if e.get('estado') == 'Activo' and str(e.get('fueraNomina')) != 'true']
@@ -314,6 +361,7 @@ def construir(args):
     cesta = float((cac.get('omegaConfig') or {}).get('cestaticket') or 0)
     variables = variables_bs(cac.get('nominasEspeciales', []), args.variables) if args.variables else {}
     hijos = leer_hijos(args.hijos, cruce) if args.hijos else []
+    cuadro = leer_cuadro(args.cuadro, cruce, emps) if args.cuadro else {}
     ayuda = leer_ayuda(args.ayuda or [], cruce)
     ayuda_por = {}
     for a in ayuda:
@@ -340,7 +388,7 @@ def construir(args):
     hoja_parametros(wb.create_sheet('PARAMETROS'))
     hoja_conceptos(wb.create_sheet('CONCEPTOS'))
     hoja_personal(wb.create_sheet('PERSONAL'), emps, razon)
-    hoja_mes(wb.create_sheet(MESES[args.mes - 1]), emps, razon, benef, cesta, variables, ayuda_por, becas, args)
+    hoja_mes(wb.create_sheet(MESES[args.mes - 1]), emps, razon, benef, cesta, variables, ayuda_por, becas, args, cuadro)
     hoja_hijos(wb.create_sheet('HIJOS'), hijos)
     hoja_ayuda(wb.create_sheet('AYUDA_ESCOLAR'), ayuda)
     for i, (clave, *_rest) in enumerate(PARAMETROS):
@@ -352,7 +400,7 @@ def construir(args):
     wb.move_sheet(MESES[args.mes - 1], offset=-3)
     wb.active = 1
     wb.save(args.salida)
-    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas}
+    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas, 'cuadro': cuadro}
 
 
 def cabecera(ws, fila, valores, relleno=None):
@@ -454,7 +502,7 @@ def hoja_personal(ws, emps, razon):
     ws.auto_filter.ref = 'A2:F%d' % ws.max_row
 
 
-def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args):
+def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, cuadro=None):
     letra = {c[0]: get_column_letter(j) for j, c in enumerate(COLUMNAS, 1)}
     ultimo = calendar.monthrange(args.anio, args.mes)[1]
     ws['A1'] = 'COSTO LABORAL · %s %d' % (MESES[args.mes - 1], args.anio)
@@ -513,13 +561,14 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args):
         k = e['clave']
         b = benef.get(k, {})
         v = variables.get(k, {})
+        cu = (cuadro or {}).get(k)
         num = lambda x: float(x) if x not in (None, '') else 0.0
         datos = {
             'codigo': e['codigo'], 'cedula': k, 'nombre': e['nombre'], 'empresa': razon.get(e['empresaDetalle'], e['empresaDetalle']),
             'localidad': e.get('organizacion') or '', 'direccion': None, 'gerencia': e.get('departamento') or '', 'cargo': e.get('puesto') or '',
-            'nivel': None, 'fechaIngreso': fecha(e.get('fechaIngreso')), 'sexo': e.get('genero') or '', 'fechaNacimiento': fecha(e.get('fechaNacimiento')),
+            'nivel': cu['nivel'] if cu else None, 'fechaIngreso': fecha(e.get('fechaIngreso')), 'sexo': e.get('genero') or '', 'fechaNacimiento': fecha(e.get('fechaNacimiento')),
             'salarioBs': num(e.get('salarioMensual')) if e.get('salarioMensual') not in (None, '') else None,
-            'cestaticket': cesta, 'bonoEspecial': num(b.get('bono')), 'complementoAlimentacion': num(b.get('complemento')),
+            'cestaticket': cesta, 'bonoEspecial': cu['bono'] if cu else num(b.get('bono')), 'complementoAlimentacion': num(b.get('complemento')),
             'comisionesBsBs': round(v.get('comisionesBsBs', 0), 2), 'comisionesUsd': num(b.get('comisiones')), 'ayudaVehiculo': num(b.get('vehiculo')),
             'jornadaBs': round(v.get('jornadaBs', 0), 2), 'beca': becas.get(k, 0), 'ayudaEscolar': ayuda_por.get(k, 0),
         }
@@ -586,6 +635,7 @@ if __name__ == '__main__':
     ap.add_argument('--cac', required=True)
     ap.add_argument('--hijos')
     ap.add_argument('--ayuda', nargs='*')
+    ap.add_argument('--cuadro', help='cuadro de HC (Plantilla_a_Dic...xlsx): de ahí salen solo el bono especial en $ y el nivel del cargo')
     ap.add_argument('--beca', nargs='*', help='"NOMBRE=monto"')
     ap.add_argument('--anio', type=int, required=True)
     ap.add_argument('--mes', type=int, required=True)

@@ -396,7 +396,8 @@ header select#selMes { font-weight: 600; }
   var CONCEPTOS = [
     m('salario', '14', 'Salario', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · EMPLEADOS.salarioMensual (Bs ÷ tasa)'),
     m('cestaticket', '15', 'Cestaticket', 'REMUNERACION', 'NO', 'MENSUAL', 'TODOS', 'CAC · OMEGA_CONFIG.cestaticket'),
-    m('bonoEspecial', '16', 'Bono especial', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.bono'),
+    m('bonoEspecial', '16', 'Bono especial en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'Cuadro de HC (bono especial en $); si no está, CAC · OMEGA_BENEFICIOS.bono'),
+    m('bonificacionEspecialBs', '16b', 'Bonificación especial en Bs', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'Carga manual en Bs (÷ tasa)'),
     m('complementoAlimentacion', '17', 'Complemento alimentación', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.complemento'),
     m('comisionesBs', '18a', 'Comisiones en Bs', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de comisiones del mes de referencia (Bs ÷ tasa)'),
     m('comisionesUsd', '18b', 'Comisiones en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.comisiones'),
@@ -881,7 +882,7 @@ header select#selMes { font-weight: 600; }
     'Código': 'codigo', 'C.I.': 'cedula', 'Nombre': 'nombre', 'Empresa': 'empresa', 'Localidad': 'localidad', 'Dirección': 'direccion',
     'Gerencia': 'gerencia', 'Cargo': 'cargo', 'Nivel del cargo': 'nivel', 'Fecha de ingreso': 'fechaIngreso', 'Sexo': 'sexo',
     'Fecha de nacimiento': 'fechaNacimiento',
-    'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Complemento alimentación': 'complementoAlimentacion',
+    'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Bono especial en $': 'bonoEspecial', 'Bonificación especial (Bs)': 'bonificacionEspecialBsBs', 'Complemento alimentación': 'complementoAlimentacion',
     'Comisiones (Bs)': 'comisionesBsBs', 'Comisiones en $': 'comisionesUsd', 'Ayuda uso de vehículo': 'ayudaVehiculo', 'Jornada especial (Bs)': 'jornadaBs',
     'Bonificación trimestral': 'bonificacionTrimestral', 'Bonificación anual': 'bonificacionAnual', 'Estacionamiento': 'estacionamiento',
     'Póliza de salud gerentes': 'polizaSaludGerentes', 'Póliza de vehículo gerentes': 'polizaVehiculoGerentes', 'Beca colaborador': 'beca',
@@ -891,7 +892,7 @@ header select#selMes { font-weight: 600; }
     'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
   };
   var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento'];
-  var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial' };
+  var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial', bonificacionEspecialBsBs: 'bonificacionEspecialBs' };
 
   /* PARAMETROS del libro → parámetros del motor */
   var PARAM_MOTOR = {
