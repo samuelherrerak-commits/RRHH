@@ -21,6 +21,7 @@
     fechaCorte: '',             // 'AAAA-MM-DD': antigüedad, edad y liquidación estimada se calculan a esta fecha
     diasPorMes: 30,
     diasUtilidades: 120,
+    utilidadesMesPago: 0,       // 0 = alícuota mensual (120 ÷ 12); 1-12 = se pagan completas ese mes (11 = noviembre)
     vacacionesBase: 15, vacacionesMaximo: 30,      // 15 días hábiles + 1 por año, hasta 30
     bonoVacacionalBase: 15, bonoVacacionalMaximo: 30,
     diasPrestacionesMes: 5,     // garantía: 15 días por trimestre
@@ -35,6 +36,7 @@
     fechaCorte: 'Fecha (AAAA-MM-DD) a la que se calculan antigüedad, edad y liquidación',
     diasPorMes: 'Días del mes comercial',
     diasUtilidades: 'Días de utilidades por año',
+    utilidadesMesPago: 'Mes en que se pagan las utilidades (0 = alícuota mensual)',
     vacacionesBase: 'Días de vacaciones al cumplir el primer año',
     vacacionesMaximo: 'Tope de días de vacaciones',
     bonoVacacionalBase: 'Días de bono vacacional al cumplir el primer año',
@@ -122,7 +124,7 @@
     [
       c('', 'salarioNormal', 'Salario normal (conceptos salariales)', 'CALCULO'),
       c('22', 'alicVacaciones', 'Alícuota vacaciones', 'CALCULO'), c('23', 'alicBonoVacacional', 'Alícuota bono vacacional', 'CALCULO'),
-      c('24', 'salarioIntegral', 'Salario integral', 'CALCULO'), c('25', 'alicUtilidades', 'Alícuota utilidades', 'CALCULO'),
+      c('24', 'salarioIntegral', 'Salario integral', 'CALCULO'), c('25', 'alicUtilidades', 'Utilidades (pago en su mes o alícuota)', 'CALCULO'),
       c('26', 'alicPrestaciones', 'Alícuota prestaciones sociales', 'CALCULO'),
       c('27', 'ivss', 'IVSS', 'CALCULO'), c('28', 'inces', 'INCES', 'CALCULO'), c('29', 'banavih', 'BANAVIH', 'CALCULO'),
       c('30', 'remuneracionEmpleado', 'Remuneración total empleado', 'CALCULO'),
@@ -243,7 +245,15 @@
     fila.salarioNormal = r2(salarioNormal);
     fila.alicVacaciones = r2(diario * diasVac / 12);
     fila.alicBonoVacacional = r2(diario * diasBV / 12);
-    fila.alicUtilidades = r2(diario * p.diasUtilidades / 12);
+    if (p.utilidadesMesPago > 0) {
+      // Pago completo en el mes de pago: los días de utilidades, proporcionales a los meses trabajados en el año
+      var enero = corte ? { y: corte.y, m: 1, d: 1 } : null;
+      var desdeU = ingreso && enero && (ingreso.y > enero.y || (ingreso.y === enero.y && (ingreso.m > 1 || ingreso.d > 1))) ? ingreso : enero;
+      var fraccion = desdeU ? Math.min(1, Math.max(0, mesesEntre(desdeU, { y: corte.y + 1, m: 1, d: 1 })) / 12) : 1;
+      fila.alicUtilidades = corte && corte.m === p.utilidadesMesPago ? r2(diario * p.diasUtilidades * fraccion) : 0;
+    } else {
+      fila.alicUtilidades = r2(diario * p.diasUtilidades / 12);
+    }
     fila.salarioIntegral = r2(integralDiario * p.diasPorMes);
     fila.alicPrestaciones = r2(integralDiario * (p.diasPrestacionesMes + adicionalesAnio / 12));
 

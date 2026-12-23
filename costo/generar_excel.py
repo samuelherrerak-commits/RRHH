@@ -37,6 +37,8 @@ PARAMETROS = [
     ('modoAnuales', 'MES DE PAGO', 'Útiles y juguetes: MES DE PAGO (completo en el mes de compra) o PRORRATEO (÷12 cada mes)'),
     ('mesUtiles', 6, 'Mes en que se compran los útiles (junio)'),
     ('mesJuguetes', 11, 'Mes en que se compran los juguetes (noviembre)'),
+    ('modoUtilidades', 'MES DE PAGO', 'Utilidades: MES DE PAGO (los 120 días completos en el mes de pago) o ALÍCUOTA (120 ÷ 12 cada mes)'),
+    ('mesUtilidades', 11, 'Mes en que se pagan las utilidades (noviembre)'),
 ]
 APORTES = [  # clave, nombre, porcentaje, base, nota
     ('ivss', 'IVSS', 0.12, 'SALARIAL', 'Porcentaje del manuscrito'),
@@ -106,11 +108,13 @@ COLUMNAS = [
     ('salarial', '', 'Cobrado con impacto salarial', 'F', 'M', 'SALARIAL'),
     ('diasVacaciones', '', 'Días de vacaciones', 'F', '0', 'IF({meses}="",0,MIN(P_vacMax,P_vacBase+INT({meses}/12)))'),
     ('diasBonoVacacional', '', 'Días de bono vacacional', 'F', '0', 'IF({meses}="",0,MIN(P_bvMax,P_bvBase+INT({meses}/12)))'),
-    ('salarioIntegral', '24', 'Salario integral', 'F', 'M', '{salarial}+{alicBonoVacacional}+{alicUtilidades}'),
+    ('salarioIntegral', '24', 'Salario integral', 'F', 'M', '{salarial}+{alicBonoVacacional}+P_diasUtilidades/12*{salarial}/P_diasMes'),
     # alícuotas
     ('alicVacaciones', '22', 'Alícuota vacaciones', 'F', 'M', '{diasVacaciones}/12*{salarial}/P_diasMes'),
     ('alicBonoVacacional', '23', 'Alícuota bono vacacional', 'F', 'M', '{diasBonoVacacional}/12*{salarial}/P_diasMes'),
-    ('alicUtilidades', '25', 'Alícuota utilidades', 'F', 'M', 'P_diasUtilidades/12*{salarial}/P_diasMes'),
+    ('alicUtilidades', '25', 'Utilidades', 'F', 'M',
+     'IF(P_modoUtilidades="ALÍCUOTA",P_diasUtilidades/12*{salarial}/P_diasMes,IF(MONTH(CORTE)=P_mesUtilidades,'
+     'P_diasUtilidades*{salarial}/P_diasMes*IF({fechaIngreso}="",1,MIN(1,DATEDIF(MAX({fechaIngreso},DATE(YEAR(CORTE),1,1)),DATE(YEAR(CORTE)+1,1,1),"m")/12)),0))'),
     ('alicPrestaciones', '26', 'Alícuota prestaciones sociales', 'F', 'M',
      '{salarioIntegral}/P_diasMes*(P_prestMes+IF(N({meses})>=24,MIN(P_adicMax,P_adicAnio*(INT({meses}/12)-1)),0)/12)'),
     ('totalAlicuotas', '', 'Total alícuotas', 'F', 'M', '{alicVacaciones}+{alicBonoVacacional}+{alicUtilidades}+{alicPrestaciones}'),
@@ -486,7 +490,7 @@ def hoja_leeme(ws, args):
         '· La fila 6 dice, para cada concepto de pago, si es salarial (1) o no (0). Sale de la hoja CONCEPTOS: ahí se cambia el SI/NO.',
         '· «Cobrado con impacto salarial» = suma de los conceptos del mes marcados SI.',
         '· Alícuotas: días que le corresponden según su fecha de ingreso ÷ 12 × lo cobrado con impacto salarial ÷ 30.',
-        '  Vacaciones y bono vacacional: 15 días + 1 por año cumplido, hasta 30. Utilidades: 120 ÷ 12 × lo cobrado con impacto salarial ÷ 30.',
+        '  Vacaciones y bono vacacional: 15 días + 1 por año cumplido, hasta 30. Utilidades: 120 días × lo cobrado con impacto salarial ÷ 30, pagadas completas en noviembre (proporcionales para quien entró en el año); en PARAMETROS se puede cambiar a ALÍCUOTA (÷ 12 cada mes). El salario integral siempre usa la alícuota.',
         '· Salario integral = lo cobrado con impacto salarial + alícuota de bono vacacional + alícuota de utilidades.',
         '· Prestaciones del mes = salario integral ÷ 30 × (5 días + días adicionales del año ÷ 12).',
         '· Aportes (IVSS, INCES, BANAVIH, Pensiones, FONA, Ciencia, Deporte) = porcentaje × base, ambos en PARAMETROS.',
@@ -525,6 +529,9 @@ def hoja_parametros(ws):
     dv = DataValidation(type='list', formula1='"PRORRATEO,MES DE PAGO"')
     ws.add_data_validation(dv)
     dv.add('B%d' % (3 + [p[0] for p in PARAMETROS].index('modoAnuales')))
+    dvu = DataValidation(type='list', formula1='"ALÍCUOTA,MES DE PAGO"')
+    ws.add_data_validation(dvu)
+    dvu.add('B%d' % (3 + [p[0] for p in PARAMETROS].index('modoUtilidades')))
     f0 = len(PARAMETROS) + 4
     ws.cell(f0, 1, 'APORTES DE LEY').font = Font(bold=True, size=12)
     cabecera(ws, f0 + 1, ['Clave', 'Aporte', 'Porcentaje', 'Base', 'Nota'], [FILL['D'], FILL['D'], PatternFill('solid', fgColor=VERDE), PatternFill('solid', fgColor=VERDE), FILL['D']])

@@ -128,3 +128,15 @@ test('mes de una nómina especial con fecha de pago escrita como Date de Apps Sc
   assert.equal(C.mesDe('2026-12-09'), '2026-12');
   assert.equal(C.tipoNominaEspecial('Pago de jornada Especial Almacen Boleita'), 'jornadaEspecial');
 });
+
+test('utilidades: completas en el mes de pago, proporcionales si entró en el año', () => {
+  const base = { ...P, utilidadesMesPago: 11 };
+  const nov = C.calcularColaborador(persona, {}, null, { ...base, fechaCorte: '2027-11-30' });
+  const oct = C.calcularColaborador(persona, {}, null, { ...base, fechaCorte: '2027-10-31' });
+  const alic = C.calcularColaborador(persona, {}, null, { ...P, fechaCorte: '2027-11-30' });
+  assert.equal(oct.alicUtilidades, 0);
+  assert.ok(Math.abs(nov.alicUtilidades - alic.alicUtilidades * 12) < 0.05);
+  assert.equal(nov.salarioIntegral, alic.salarioIntegral);
+  const nuevo = C.calcularColaborador({ ...persona, fechaIngreso: '2027-07-01' }, {}, null, { ...base, fechaCorte: '2027-11-30' });
+  assert.ok(Math.abs(nuevo.alicUtilidades - alic.alicUtilidades * 6) < 0.05);
+});

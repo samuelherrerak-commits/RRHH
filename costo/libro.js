@@ -36,7 +36,7 @@
     bvBase: 'bonoVacacionalBase', bvMax: 'bonoVacacionalMaximo', prestMes: 'diasPrestacionesMes', adicAnio: 'diasAdicionalesPorAnio',
     adicMax: 'diasAdicionalesMaximo', retroAnio: 'diasRetroactivoPorAnio',
   };
-  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11 };
+  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11, modoUtilidades: 'MES DE PAGO', mesUtilidades: 11 };
 
   function num(v) { var n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
   function texto(v) { return v == null ? '' : String(v).trim(); }
@@ -156,7 +156,9 @@
    * Devuelve { base, escenario, egresados, costoUnico }.
    */
   function simular(info, mes, esc) {
-    var p = Object.assign({}, info.parametros, { fechaCorte: mes.corte, tasa: mes.tasa });
+    var lbu = info.libro || PARAM_LIBRO;
+    var p = Object.assign({}, info.parametros, { fechaCorte: mes.corte, tasa: mes.tasa,
+      utilidadesMesPago: normal(lbu.modoUtilidades) === 'ALICUOTA' ? 0 : num(lbu.mesUtilidades) });
     var cBase = conceptosDelLibro(info), base = mes.entradas.map(function (e) {
       return completar(Costo.calcularColaborador(e.persona, montosDelMes(e, mes, info, mes.tasa), cBase, p), cBase);
     });
