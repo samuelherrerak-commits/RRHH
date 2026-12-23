@@ -53,7 +53,7 @@ CONCEPTOS = [
     ('bonificacionEspecialBs', 'Bonificación especial en Bs', 'NO'),
     ('complementoAlimentacion', 'Complemento alimentación', 'NO'), ('comisionesBs', 'Comisiones en Bs', 'SI'),
     ('comisionesUsd', 'Comisiones en $', 'NO'), ('ayudaVehiculo', 'Ayuda uso de vehículo', 'NO'),
-    ('jornadaEspecial', 'Jornada especial', 'SI'), ('bonificacionTrimestral', 'Bonificación trimestral', 'SI'),
+    ('jornadaEspecial', 'Jornada especial', 'SI'), ('bonificacionTrimestral', 'Bonificación trimestral', 'NO'),
     ('bonificacionAnual', 'Bonificación anual', 'SI'), ('estacionamiento', 'Estacionamiento', 'NO'),
 ]
 
