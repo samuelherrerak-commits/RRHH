@@ -25,7 +25,7 @@
     'Ayuda escolar': 'ayudaEscolar', 'Bono años de servicio': 'bonoAniosServicio', 'Formación': 'formacion', 'Uniformes': 'uniformes',
     'Botas de seguridad': 'botasSeguridad', 'Examen médico anual': 'examenMedico', 'Fiesta infantil': 'fiestaInfantil', 'Día de la Madre': 'diaMadre',
     'Día inicio de la Navidad': 'inicioNavidad', 'Almuerzo navideño': 'almuerzoNavideno', 'Almuerzo gerencial': 'almuerzoGerencial',
-    'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
+    'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Liquidación pagada': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
   };
   var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento'];
   var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial', bonificacionEspecialBsBs: 'bonificacionEspecialBs' };

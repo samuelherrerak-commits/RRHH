@@ -63,6 +63,7 @@ CONCEPTOS = [
 #   en la fórmula, {x} es la celda de la columna x en la misma fila; P_x es un parámetro con nombre
 F_SALARIAL = None  # se arma después: necesita las letras de las columnas
 COLUMNAS = [
+    # identificación
     ('codigo', '5', 'Código', 'D', '@', None),
     ('cedula', '6', 'C.I.', 'D', '@', None),
     ('nombre', '7', 'Nombre', 'D', '@', None),
@@ -72,87 +73,95 @@ COLUMNAS = [
     ('gerencia', '4', 'Gerencia', 'D', '@', None),
     ('cargo', '8', 'Cargo', 'D', '@', None),
     ('nivel', '8b', 'Nivel del cargo', 'D', '@', None),
+    # resumen
+    ('costoTotal', '', 'COSTO TOTAL DEL MES', 'F', 'M', '{remuneracionEmpleado}+{totalAlicuotas}+{totalLeyes}+{totalBeneficios}'),
+    ('remuneracionEmpleado', '30', 'Remuneración total empleado', 'F', 'M', 'REMUNERACION'),
+    ('factorCarga', '', 'Factor de carga (costo ÷ lo que recibe)', 'F', '0.00', 'IFERROR({costoTotal}/{remuneracionEmpleado},0)'),
+    # tiempo y datos personales
     ('fechaIngreso', '9', 'Fecha de ingreso', 'D', 'DD/MM/YYYY', None),
-    ('sexo', '10', 'Sexo', 'D', '@', None),
     ('meses', '', 'Meses de servicio', 'F', '0', 'IF({fechaIngreso}="","",DATEDIF({fechaIngreso},CORTE+1,"m"))'),
     ('antiguedad', '11', 'Antigüedad (años)', 'F', '0.00', 'IF({meses}="","",{meses}/12)'),
     ('fechaNacimiento', '12', 'Fecha de nacimiento', 'D', 'DD/MM/YYYY', None),
     ('edad', '13', 'Edad', 'F', '0', 'IF({fechaNacimiento}="","",DATEDIF({fechaNacimiento},CORTE,"y"))'),
-    # remuneración del mes
+    ('sexo', '10', 'Sexo', 'D', '@', None),
+    # pagos fijos
     ('salarioBs', '', 'Salario (Bs)', 'B', '#,##0.00', None),
     ('salario', '14', 'Salario', 'F', 'M', 'IFERROR({salarioBs}/TASA,0)'),
     ('cestaticket', '15', 'Cestaticket', 'V', 'M', None),
-    ('bonoEspecial', '16', 'Bono especial en $', 'V', 'M', None),
-    ('bonificacionEspecialBsBs', '', 'Bonificación especial (Bs)', 'B', '#,##0.00', None),
-    ('bonificacionEspecialBs', '16b', 'Bonificación especial en Bs (en $)', 'F', 'M', 'IFERROR({bonificacionEspecialBsBs}/TASA,0)'),
     ('complementoAlimentacion', '17', 'Complemento alimentación', 'V', 'M', None),
+    ('ayudaVehiculo', '19', 'Ayuda uso de vehículo', 'V', 'M', None),
+    ('estacionamiento', '—', 'Estacionamiento', 'V', 'M', None),
+    # pagos variables
     ('comisionesBsBs', '', 'Comisiones (Bs)', 'B', '#,##0.00', None),
     ('comisionesBs', '18a', 'Comisiones en Bs (en $)', 'F', 'M', 'IFERROR({comisionesBsBs}/TASA,0)'),
     ('comisionesUsd', '18b', 'Comisiones en $', 'V', 'M', None),
-    ('ayudaVehiculo', '19', 'Ayuda uso de vehículo', 'V', 'M', None),
+    ('bonificacionEspecialBsBs', '', 'Bonificación especial (Bs)', 'B', '#,##0.00', None),
+    ('bonificacionEspecialBs', '16b', 'Bonificación especial en Bs (en $)', 'F', 'M', 'IFERROR({bonificacionEspecialBsBs}/TASA,0)'),
+    ('bonoEspecial', '16', 'Bono especial en $', 'V', 'M', None),
     ('jornadaBs', '', 'Jornada especial (Bs)', 'B', '#,##0.00', None),
     ('jornadaEspecial', '20', 'Jornada especial (en $)', 'F', 'M', 'IFERROR({jornadaBs}/TASA,0)'),
     ('bonificacionTrimestral', '21', 'Bonificación trimestral', 'V', 'M', None),
     ('bonificacionAnual', '53', 'Bonificación anual', 'V', 'M', None),
-    ('estacionamiento', '—', 'Estacionamiento', 'V', 'M', None),
+    # base salarial
     ('salarial', '', 'Cobrado con impacto salarial', 'F', 'M', 'SALARIAL'),
-    ('remuneracionEmpleado', '30', 'Remuneración total empleado', 'F', 'M', 'REMUNERACION'),
-    # alícuotas
     ('diasVacaciones', '', 'Días de vacaciones', 'F', '0', 'IF({meses}="",0,MIN(P_vacMax,P_vacBase+INT({meses}/12)))'),
     ('diasBonoVacacional', '', 'Días de bono vacacional', 'F', '0', 'IF({meses}="",0,MIN(P_bvMax,P_bvBase+INT({meses}/12)))'),
+    ('salarioIntegral', '24', 'Salario integral', 'F', 'M', '{salarial}+{alicBonoVacacional}+{alicUtilidades}'),
+    # alícuotas
     ('alicVacaciones', '22', 'Alícuota vacaciones', 'F', 'M', '{diasVacaciones}/12*{salarial}/P_diasMes'),
     ('alicBonoVacacional', '23', 'Alícuota bono vacacional', 'F', 'M', '{diasBonoVacacional}/12*{salarial}/P_diasMes'),
     ('alicUtilidades', '25', 'Alícuota utilidades', 'F', 'M', 'P_diasUtilidades/12*{salarial}/P_diasMes'),
-    ('salarioIntegral', '24', 'Salario integral', 'F', 'M', '{salarial}+{alicBonoVacacional}+{alicUtilidades}'),
     ('alicPrestaciones', '26', 'Alícuota prestaciones sociales', 'F', 'M',
      '{salarioIntegral}/P_diasMes*(P_prestMes+IF(N({meses})>=24,MIN(P_adicMax,P_adicAnio*(INT({meses}/12)-1)),0)/12)'),
+    ('totalAlicuotas', '', 'Total alícuotas', 'F', 'M', '{alicVacaciones}+{alicBonoVacacional}+{alicUtilidades}+{alicPrestaciones}'),
+    # aportes de ley
     ('ivss', '27', 'IVSS', 'F', 'M', 'APORTE:ivss'),
     ('inces', '28', 'INCES', 'F', 'M', 'APORTE:inces'),
     ('banavih', '29', 'BANAVIH', 'F', 'M', 'APORTE:banavih'),
-    ('totalEmpresa', '31', 'Remuneración total empresa', 'F', 'M',
-     '{remuneracionEmpleado}+{alicVacaciones}+{alicBonoVacacional}+{alicUtilidades}+{alicPrestaciones}+{ivss}+{inces}+{banavih}'),
+    ('pensiones', '56', 'Ley de Pensiones', 'F', 'M', 'APORTE:pensiones'),
+    ('fona', '57', 'FONA', 'F', 'M', 'APORTE:fona'),
+    ('ciencia', '58', 'Ley de Ciencia (LOCTI)', 'F', 'M', 'APORTE:ciencia'),
+    ('deporte', '59', 'Ley del Deporte', 'F', 'M', 'APORTE:deporte'),
+    ('totalLeyes', '', 'Total aportes de ley', 'F', 'M', '{ivss}+{inces}+{banavih}+{pensiones}+{fona}+{ciencia}+{deporte}'),
     # beneficios
+    ('comboAlimentos', '34', 'Combo de alimentos', 'F', 'M', 'P_combo'),
+    ('polizaSalud', '55', 'Póliza de salud', 'V', 'M', None),
     ('polizaSaludGerentes', '32', 'Póliza de salud gerentes', 'V', 'M', None),
     ('polizaVehiculoGerentes', '33', 'Póliza de vehículo gerentes', 'V', 'M', None),
-    ('comboAlimentos', '34', 'Combo de alimentos', 'F', 'M', 'P_combo'),
+    ('examenMedico', '43', 'Examen médico anual', 'V', 'M', None),
     ('beca', '35', 'Beca colaborador', 'V', 'M', None),
     ('ayudaEscolar', '36', 'Ayuda escolar', 'V', 'M', None),
     ('hijosUtiles', '', 'Hijos con útiles', 'F', '0', 'COUNTIFS(HIJOS!$A:$A,{cedula},HIJOS!$I:$I,"SI")'),
     ('utilesEscolares', '37', 'Útiles escolares', 'F', 'M', 'ANUAL:{hijosUtiles}*P_precioUtiles:P_mesUtiles'),
     ('hijosJuguete', '', 'Hijos con juguete', 'F', '0', 'COUNTIFS(HIJOS!$A:$A,{cedula},HIJOS!$J:$J,"SI")'),
     ('juguetes', '38', 'Juguetes', 'F', 'M', 'ANUAL:{hijosJuguete}*P_precioJuguete:P_mesJuguetes'),
-    ('bonoAniosServicio', '39', 'Bono años de servicio', 'V', 'M', None),
-    ('formacion', '40', 'Formación', 'V', 'M', None),
+    ('fiestaInfantil', '44', 'Fiesta infantil', 'V', 'M', None),
     ('uniformes', '41', 'Uniformes', 'V', 'M', None),
     ('botasSeguridad', '42', 'Botas de seguridad', 'V', 'M', None),
-    ('examenMedico', '43', 'Examen médico anual', 'V', 'M', None),
-    ('fiestaInfantil', '44', 'Fiesta infantil', 'V', 'M', None),
+    ('formacion', '40', 'Formación', 'V', 'M', None),
     ('diaMadre', '45', 'Día de la Madre', 'V', 'M', None),
     ('inicioNavidad', '46', 'Día inicio de la Navidad', 'V', 'M', None),
     ('almuerzoNavideno', '47', 'Almuerzo navideño', 'V', 'M', None),
     ('almuerzoGerencial', '48', 'Almuerzo gerencial', 'V', 'M', None),
-    ('polizaSalud', '55', 'Póliza de salud', 'V', 'M', None),
-    # aportes de ley
-    ('pensiones', '56', 'Ley de Pensiones', 'F', 'M', 'APORTE:pensiones'),
-    ('fona', '57', 'FONA', 'F', 'M', 'APORTE:fona'),
-    ('ciencia', '58', 'Ley de Ciencia (LOCTI)', 'F', 'M', 'APORTE:ciencia'),
-    ('deporte', '59', 'Ley del Deporte', 'F', 'M', 'APORTE:deporte'),
-    # liquidación estimada al cierre del mes
+    ('bonoAniosServicio', '39', 'Bono años de servicio', 'V', 'M', None),
+    ('totalBeneficios', '', 'Total beneficios', 'F', 'M', 'SUMA:comboAlimentos..bonoAniosServicio'),
+    # liquidación
     ('prestacionesRetro', '', 'Prestaciones (retroactivo)', 'F', 'M',
      'P_retroAnio*(INT(N({meses})/12)+IF(MOD(N({meses}),12)>6,1,0))*{salarioIntegral}/P_diasMes'),
     ('costoRenuncia', '49', 'Costo renuncia', 'F', 'M',
      '{prestacionesRetro}+({diasVacaciones}+{diasBonoVacacional})*MOD(N({meses}),12)/12*{salarial}/P_diasMes'
      '+IF({fechaIngreso}="",0,P_diasUtilidades*DATEDIF(MAX({fechaIngreso},DATE(YEAR(CORTE),1,1)),CORTE+1,"m")/12*{salarial}/P_diasMes)'),
     ('costoDespido', '50', 'Costo despido', 'F', 'M', '{costoRenuncia}+{prestacionesRetro}'),
-    ('liquidacion', '51', 'Liquidación', 'V', 'M', None),
+    ('liquidacion', '51', 'Liquidación pagada', 'V', 'M', None),
     ('complementoLiquidacion', '52', 'Complemento liquidación', 'V', 'M', None),
-    # totales
-    ('totalBeneficios', '', 'Total beneficios', 'F', 'M', 'SUMA:polizaSaludGerentes..polizaSalud'),
-    ('totalLeyes', '', 'Total aportes de ley', 'F', 'M', '{pensiones}+{fona}+{ciencia}+{deporte}'),
-    ('costoTotal', '', 'COSTO TOTAL DEL MES', 'F', 'M', '{totalEmpresa}+{totalBeneficios}+{totalLeyes}'),
 ]
-REMUNERACION = ['salario', 'cestaticket', 'bonoEspecial', 'bonificacionEspecialBs', 'complementoAlimentacion', 'comisionesBs', 'comisionesUsd', 'ayudaVehiculo',
-                'jornadaEspecial', 'bonificacionTrimestral', 'bonificacionAnual', 'estacionamiento']
+# bloques (primera columna de cada uno → nombre); se pintan en la fila 5
+GRUPOS = [('codigo', 'IDENTIFICACIÓN'), ('costoTotal', 'RESUMEN'), ('fechaIngreso', 'TIEMPO Y DATOS PERSONALES'),
+          ('salarioBs', 'PAGOS FIJOS'), ('comisionesBsBs', 'PAGOS VARIABLES'), ('salarial', 'BASE SALARIAL'),
+          ('alicVacaciones', 'ALÍCUOTAS'), ('ivss', 'APORTES DE LEY'), ('comboAlimentos', 'BENEFICIOS'), ('prestacionesRetro', 'LIQUIDACIÓN')]
+COLOR_GRUPO = ['1F4E79', 'C00000', '2F5597', '833C0B', 'C55A11', '7F6000', '595959', '3A3838', '375623', '7030A0']
+REMUNERACION = ['salario', 'cestaticket', 'complementoAlimentacion', 'ayudaVehiculo', 'estacionamiento', 'comisionesBs', 'comisionesUsd',
+                'bonificacionEspecialBs', 'bonoEspecial', 'jornadaEspecial', 'bonificacionTrimestral', 'bonificacionAnual']
 
 FILA_NUM, FILA_FLAG, FILA_CAB, FILA_TOT, FILA0 = 5, 6, 7, 4, 8
 
@@ -347,6 +356,54 @@ def leer_cuadro(ruta, cruce, emps):
     return out
 
 
+def rango_meses(texto):
+    """'1-12' o '1,2,3' → [1, 2, …]"""
+    out = []
+    for parte in str(texto).split(','):
+        a, _, b = parte.partition('-')
+        out += list(range(int(a), int(b or a) + 1))
+    return sorted(set(out))
+
+
+def datos_prueba(emps, meses, args):
+    """Montos FICTICIOS para probar el tablero: comisiones a los comerciales, jornadas a logística,
+    bonificación trimestral a jefes y gerentes, tasa que sube cada mes y algunas salidas en el año."""
+    import random
+    rnd = random.Random(args.prueba)
+    estacion = [0.85, 0.8, 0.95, 0.9, 1.0, 1.05, 0.95, 1.0, 1.1, 1.05, 1.2, 1.6]
+    tasas = {m: round(args.tasa * 1.032 ** (m - 1), 2) for m in meses}
+    tienda, ventas, jornada, jefes = {}, {}, set(), set()
+    for e in emps:
+        p, d, k = norm(e.get('puesto')), norm(e.get('departamento')), e['clave']
+        if re.search(r'GERENTE|JEFE|DIRECTOR|COORDINADOR', p):
+            jefes.add(k)
+        if re.search(r'MENOR', d) or re.search(r'ASESOR', p):
+            tienda[k] = rnd.uniform(90, 260) if k in jefes else rnd.uniform(120, 380)
+        elif re.search(r'VENTA|CORPORATIV|MAYOR', p + ' ' + d):
+            ventas[k] = rnd.uniform(300, 900)
+        if re.search(r'LOGIST|ALMAC|SERVICIOS GENERALES|SEGURIDAD', d) or re.search(r'ALMAC|CHOFER|AYUDANTE|MOTORIZADO|DESPACH', p):
+            jornada.add(k)
+    candidatos = [e['clave'] for e in emps if e['clave'] not in jefes]
+    salidas = {k: rnd.randint(3, 11) for k in rnd.sample(candidatos, min(6, len(candidatos)))}
+    extra, fuera = {}, {}
+    for m in meses:
+        f, tasa = estacion[m - 1], tasas[m]
+        x = extra.setdefault(m, {})
+        fuera[m] = {k for k, sale in salidas.items() if m > sale}
+        for k, base in tienda.items():
+            x.setdefault(k, {})['comisionesBsBs'] = round(base * f * rnd.uniform(0.85, 1.15) * tasa, 2)
+        for k, base in ventas.items():
+            x.setdefault(k, {})['comisionesUsd'] = round(base * f * rnd.uniform(0.8, 1.2), 2)
+        for k in jornada:
+            if rnd.random() < (0.7 if m == 12 else 0.45):
+                x.setdefault(k, {})['jornadaBs'] = round(rnd.uniform(25, 90) * tasa, 2)
+        if m % 3 == 0:
+            for k in jefes:
+                x.setdefault(k, {})['bonificacionTrimestral'] = round(rnd.uniform(100, 300) / 10) * 10
+    return {'tasas': tasas, 'extra': extra, 'fuera': fuera, 'salidas': salidas,
+            'resumen': {'tienda': len(tienda), 'ventas': len(ventas), 'jornada': len(jornada), 'jefes': len(jefes)}}
+
+
 def construir(args):
     cac = json.load(open(args.cac))
     emps = [e for e in cac['empleados'] if e.get('estado') == 'Activo' and str(e.get('fueraNomina')) != 'true']
@@ -388,7 +445,13 @@ def construir(args):
     hoja_parametros(wb.create_sheet('PARAMETROS'))
     hoja_conceptos(wb.create_sheet('CONCEPTOS'))
     hoja_personal(wb.create_sheet('PERSONAL'), emps, razon)
-    hoja_mes(wb.create_sheet(MESES[args.mes - 1]), emps, razon, benef, cesta, variables, ayuda_por, becas, args, cuadro)
+    meses = rango_meses(args.meses) if args.meses else [args.mes]
+    prueba = datos_prueba(emps, meses, args) if args.prueba is not None else None
+    for m in meses:
+        tasa = prueba['tasas'][m] if prueba else args.tasa
+        lista = [e for e in emps if not prueba or e['clave'] not in prueba['fuera'].get(m, set())]
+        hoja_mes(wb.create_sheet(MESES[m - 1]), lista, razon, benef, cesta, variables if m == meses[0] else {}, ayuda_por, becas, args, cuadro,
+                 mes=m, tasa=tasa, extra=prueba['extra'].get(m) if prueba else None)
     hoja_hijos(wb.create_sheet('HIJOS'), hijos)
     hoja_ayuda(wb.create_sheet('AYUDA_ESCOLAR'), ayuda)
     for i, (clave, *_rest) in enumerate(PARAMETROS):
@@ -397,10 +460,11 @@ def construir(args):
     for j, (clave, *_rest) in enumerate(APORTES):
         wb.defined_names['P_' + clave] = DefinedName('P_' + clave, attr_text='PARAMETROS!$C$%d' % (fila0 + j))
         wb.defined_names['P_' + clave + '_base'] = DefinedName('P_' + clave + '_base', attr_text='PARAMETROS!$D$%d' % (fila0 + j))
-    wb.move_sheet(MESES[args.mes - 1], offset=-3)
+    orden = ['LEEME'] + [MESES[m - 1] for m in meses] + [n for n in wb.sheetnames if n != 'LEEME' and n not in [MESES[m - 1] for m in meses]]
+    wb._sheets = [wb[n] for n in orden]
     wb.active = 1
     wb.save(args.salida)
-    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas, 'cuadro': cuadro}
+    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas, 'cuadro': cuadro, 'prueba': prueba}
 
 
 def cabecera(ws, fila, valores, relleno=None):
@@ -430,12 +494,13 @@ def hoja_leeme(ws, args):
         '  + utilidades fraccionadas del año, todo con lo cobrado con impacto salarial del mes. Despido = renuncia + indemnización (igual a las prestaciones).',
         '· Útiles y juguetes salen de la hoja HIJOS (columna SI/NO) × precio por hijo de PARAMETROS.',
         '',
-        'Para hacer el mes siguiente',
-        '1. Copia la hoja del mes (clic derecho → Mover o copiar → Crear una copia) y ponle el nombre del mes.',
-        '2. Cambia la fecha de corte (C2) y la tasa (C3). Edad, antigüedad, días, alícuotas, aportes y liquidación se recalculan solos.',
-        '3. Actualiza los montos naranja de ese mes. A un ingreso nuevo dale el código siguiente de PERSONAL.',
+        'Cómo se usa',
+        '1. Cada hoja de mes ya está armada, con su fecha de corte (C2). Cambia la tasa (C3) del mes si hace falta.',
+        '2. Llena los montos naranja de ese mes. Edad, antigüedad, días, alícuotas, aportes y liquidación se recalculan solos.',
+        '3. Las columnas van en bloques (fila 5): identificación, resumen, tiempo, pagos fijos, pagos variables, base salarial, alícuotas, aportes, beneficios y liquidación.',
         '',
-        'De dónde salieron los datos de %s %d' % (MESES[args.mes - 1].lower(), args.anio),
+        ('ATENCIÓN: LIBRO DE PRUEBA. Comisiones, jornadas, bonificación trimestral, tasa y salidas son FICTICIAS, solo para probar el tablero.'
+         if args.prueba is not None else 'De dónde salieron los datos de %d' % args.anio),
         '· Colaboradores, salario en Bs, cestaticket, complemento, vehículo, bono y comisiones en $: CAC.',
         '· Comisiones en Bs y jornadas especiales: se cargan a mano cada mes (columnas naranja en Bs).',
         '· Ayuda escolar: solicitudes de pago de diciembre 2026 (Prosein y Austral). Combo de alimentos: $20 a todos. Beca: Samuel Herrera $100 al mes.',
@@ -502,24 +567,28 @@ def hoja_personal(ws, emps, razon):
     ws.auto_filter.ref = 'A2:F%d' % ws.max_row
 
 
-def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, cuadro=None):
+def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, cuadro=None, mes=None, tasa=None, extra=None):
+    mes = mes or args.mes
+    tasa = tasa or args.tasa
+    extra = extra or {}
     letra = {c[0]: get_column_letter(j) for j, c in enumerate(COLUMNAS, 1)}
-    ultimo = calendar.monthrange(args.anio, args.mes)[1]
-    ws['A1'] = 'COSTO LABORAL · %s %d' % (MESES[args.mes - 1], args.anio)
+    ultimo = calendar.monthrange(args.anio, mes)[1]
+    ws['A1'] = 'COSTO LABORAL · %s %d' % (MESES[mes - 1], args.anio) + ('   ·   DATOS FICTICIOS DE PRUEBA' if args.prueba is not None else '')
     ws['A1'].font = Font(bold=True, size=14)
-    ws['A2'], ws['C2'] = 'Fecha de corte', datetime.date(args.anio, args.mes, ultimo)
-    ws['A3'], ws['C3'] = 'Tasa Bs/$', args.tasa
+    ws['A2'], ws['C2'] = 'Fecha de corte', datetime.date(args.anio, mes, ultimo)
+    ws['A3'], ws['C3'] = 'Tasa Bs/$', tasa
     ws['C2'].number_format = 'DD/MM/YYYY'
     for c in ('C2', 'C3'):
         ws[c].fill = PatternFill('solid', fgColor='FCE4D6')
         ws[c].font = Font(bold=True)
     n = len(emps)
     fin = FILA0 + n - 1
-    flags = '$%s$%d:$%s$%d' % (letra['salario'], FILA_FLAG, letra['estacionamiento'], FILA_FLAG)
+    ultimo_pago = REMUNERACION[-1]
+    flags = '$%s$%d:$%s$%d' % (letra['salario'], FILA_FLAG, letra[ultimo_pago], FILA_FLAG)
 
     def formula(clave, plantilla, r):
         if plantilla == 'SALARIAL':
-            return '=SUMPRODUCT(%s,%s%d:%s%d)' % (flags, letra['salario'], r, letra['estacionamiento'], r)
+            return '=SUMPRODUCT(%s,%s%d:%s%d)' % (flags, letra['salario'], r, letra[ultimo_pago], r)
         if plantilla == 'REMUNERACION':
             return '=' + '+'.join('%s%d' % (letra[k], r) for k in REMUNERACION)
         if plantilla.startswith('APORTE:'):
@@ -545,8 +614,6 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
             c = ws.cell(FILA_TOT, j, '=SUBTOTAL(9,%s%d:%s%d)' % (L, FILA0, L, fin))
             c.number_format = FORMATO_M
             c.font = Font(bold=True)
-        ws.cell(FILA_NUM, j, num).alignment = Alignment(horizontal='center')
-        ws.cell(FILA_NUM, j).font = Font(color='808080', size=9)
         if clave in REMUNERACION:
             fila_c = 3 + [x[0] for x in CONCEPTOS].index(clave)
             c = ws.cell(FILA_FLAG, j, '=IF(CONCEPTOS!$C$%d="SI",1,0)' % fila_c)
@@ -555,6 +622,16 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
     ws.cell(FILA_FLAG, 1, '¿Salarial? (1 = sí, sale de CONCEPTOS)').font = Font(italic=True, color='808080')
     cabecera(ws, FILA_CAB, [c[2] for c in COLUMNAS], [FILL[c[3]] for c in COLUMNAS])
     ws.row_dimensions[FILA_CAB].height = 48
+    claves = [c[0] for c in COLUMNAS]
+    for g, (inicio, nombre) in enumerate(GRUPOS):
+        a = claves.index(inicio) + 1
+        b = claves.index(GRUPOS[g + 1][0]) if g + 1 < len(GRUPOS) else len(COLUMNAS)
+        c = ws.cell(FILA_NUM, a, nombre)
+        c.font, c.alignment = BLANCO, Alignment(horizontal='center', vertical='center')
+        for j in range(a, b + 1):
+            ws.cell(FILA_NUM, j).fill = PatternFill('solid', fgColor=COLOR_GRUPO[g])
+        if b > a:
+            ws.merge_cells(start_row=FILA_NUM, start_column=a, end_row=FILA_NUM, end_column=b)
 
     for i, e in enumerate(emps):
         r = FILA0 + i
@@ -572,6 +649,7 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
             'comisionesBsBs': round(v.get('comisionesBsBs', 0), 2), 'comisionesUsd': num(b.get('comisiones')), 'ayudaVehiculo': num(b.get('vehiculo')),
             'jornadaBs': round(v.get('jornadaBs', 0), 2), 'beca': becas.get(k, 0), 'ayudaEscolar': ayuda_por.get(k, 0),
         }
+        datos.update(extra.get(k, {}))
         for j, (clave, num_, cab, tipo, fmt, plantilla) in enumerate(COLUMNAS, 1):
             if tipo == 'F':
                 c = ws.cell(r, j, formula(clave, plantilla, r))
@@ -586,7 +664,7 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
     anchos = {'codigo': 9, 'cedula': 11, 'nombre': 36, 'empresa': 10, 'localidad': 22, 'gerencia': 24, 'cargo': 30, 'sexo': 10}
     for j, c in enumerate(COLUMNAS, 1):
         ws.column_dimensions[get_column_letter(j)].width = anchos.get(c[0], 13)
-    ws.freeze_panes = '%s%d' % (letra['empresa'], FILA0)
+    ws.freeze_panes = '%s%d' % (letra['fechaIngreso'], FILA0)
     ws.auto_filter.ref = 'A%d:%s%d' % (FILA_CAB, get_column_letter(len(COLUMNAS)), fin)
     ws.conditional_formatting.add('A%d:%s%d' % (FILA0, get_column_letter(len(COLUMNAS)), fin),
                                   FormulaRule(formula=['MOD(ROW(),2)=0'], fill=PatternFill('solid', fgColor='F7F7F7')))
@@ -638,7 +716,9 @@ if __name__ == '__main__':
     ap.add_argument('--cuadro', help='cuadro de HC (Plantilla_a_Dic...xlsx): de ahí salen solo el bono especial en $ y el nivel del cargo')
     ap.add_argument('--beca', nargs='*', help='"NOMBRE=monto"')
     ap.add_argument('--anio', type=int, required=True)
-    ap.add_argument('--mes', type=int, required=True)
+    ap.add_argument('--mes', type=int, default=1)
+    ap.add_argument('--meses', help='meses a generar, por ejemplo 1-12 (una hoja por mes)')
+    ap.add_argument('--prueba', type=int, help='semilla: llena montos FICTICIOS para probar el tablero')
     ap.add_argument('--tasa', type=float, required=True)
     ap.add_argument('--variables', help='opcional: mes AAAA-MM de las nóminas especiales para precargar comisiones y jornadas')
     ap.add_argument('--salida', required=True)
