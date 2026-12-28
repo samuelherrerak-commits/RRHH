@@ -74,7 +74,7 @@
     m('comisionesBs', '18a', 'Comisiones en Bs', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de comisiones del mes de referencia (Bs ÷ tasa)'),
     m('comisionesUsd', '18b', 'Comisiones en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.comisiones'),
     m('ayudaVehiculo', '19', 'Ayuda uso de vehículo', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.vehiculo'),
-    m('jornadaEspecial', '20', 'Jornada especial', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de jornadas del mes de referencia (Bs ÷ tasa)'),
+    m('jornadaEspecial', '20', 'Jornada especial', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de jornadas del mes de referencia (Bs ÷ tasa)'),
     m('bonificacionTrimestral', '21', 'Bonificación trimestral', 'REMUNERACION', 'NO', 'TRIMESTRAL'),
     m('bonificacionAnual', '53', 'Bonificación anual', 'REMUNERACION', 'SI', 'ANUAL'),
     m('estacionamiento', '—', 'Estacionamiento', 'REMUNERACION', 'NO', 'MENSUAL'),

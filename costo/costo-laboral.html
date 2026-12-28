@@ -404,7 +404,7 @@ header select#selMes { font-weight: 600; }
     m('comisionesBs', '18a', 'Comisiones en Bs', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de comisiones del mes de referencia (Bs ÷ tasa)'),
     m('comisionesUsd', '18b', 'Comisiones en $', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.comisiones'),
     m('ayudaVehiculo', '19', 'Ayuda uso de vehículo', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · OMEGA_BENEFICIOS.vehiculo'),
-    m('jornadaEspecial', '20', 'Jornada especial', 'REMUNERACION', 'SI', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de jornadas del mes de referencia (Bs ÷ tasa)'),
+    m('jornadaEspecial', '20', 'Jornada especial', 'REMUNERACION', 'NO', 'MENSUAL', 'INDIVIDUAL', 'CAC · NOMINAS_ESPECIALES de jornadas del mes de referencia (Bs ÷ tasa)'),
     m('bonificacionTrimestral', '21', 'Bonificación trimestral', 'REMUNERACION', 'NO', 'TRIMESTRAL'),
     m('bonificacionAnual', '53', 'Bonificación anual', 'REMUNERACION', 'SI', 'ANUAL'),
     m('estacionamiento', '—', 'Estacionamiento', 'REMUNERACION', 'NO', 'MENSUAL'),
@@ -1099,7 +1099,85 @@ header select#selMes { font-weight: 600; }
     return { base: base, escenario: escenario, egresados: egresados, costoUnico: Calculo.redondear2(costoUnico) };
   }
 
-  var api = { MESES: MESES, ENTRADAS: ENTRADAS, leerLibro: leerLibro, conceptosDelLibro: conceptosDelLibro, montosDelMes: montosDelMes, calcularMes: calcularMes, simular: simular };
+  /* ---------------- Base de datos (Supabase, esquema cl) ---------------- */
+  function fechaISO(v) {
+    var f = Calculo.aFecha(v);
+    return f ? f.y + '-' + ('0' + f.m).slice(-2) + '-' + ('0' + f.d).slice(-2) : '';
+  }
+
+  /**
+   * Libro de Excel (LectorXlsx.leerExcel) → datos para cl.importar(anio, tipo, datos).
+   * Solo lo que se carga: lo calculado no se guarda. Los montos en cero no se mandan.
+   */
+  function aTablas(libro) {
+    var info = leerLibro(libro), crudas = libro.crudas || {};
+    var parametros = {};
+    (crudas.PARAMETROS || []).forEach(function (f) {
+      var k = texto(f[0]);
+      if ((PARAM_MOTOR[k] || k in PARAM_LIBRO) && f[1] !== '' && f[1] != null) parametros[k] = texto(f[1]);
+    });
+    var conceptos = [];
+    Object.keys(info.salariales).forEach(function (k) { conceptos.push({ clave: k, salarial: info.salariales[k] === 'SI', porcentaje: null, base: null }); });
+    Object.keys(info.aportes).forEach(function (k) { conceptos.push({ clave: k, salarial: null, porcentaje: info.aportes[k].valor, base: info.aportes[k].base }); });
+    var hijos = ((libro.hojas || {}).HIJOS || []).map(function (h) {
+      return { cedula: texto(h['C.I. trabajador']), nombre: texto(h['Hijo']), fechaNacimiento: fechaISO(h['Fecha de nacimiento']),
+        utiles: /^S/i.test(texto(h['Útiles (SI/NO)'])), juguete: /^S/i.test(texto(h['Juguete (SI/NO)'])),
+        nota: texto(h['Trabajador (en la lista)']) && !texto(h['C.I. trabajador']) ? 'Padre o madre sin cruzar: ' + texto(h['Trabajador (en la lista)']) : '' };
+    });
+    var meses = info.meses.map(function (m) {
+      return { numero: m.numero, corte: m.corte, tasa: m.tasa, entradas: m.entradas.map(function (e) {
+        var p = {};
+        PERSONA.forEach(function (k) { p[k] = e.persona[k]; });
+        p.fechaIngreso = fechaISO(p.fechaIngreso); p.fechaNacimiento = fechaISO(p.fechaNacimiento);
+        var montos = {};
+        Object.keys(e.montos).forEach(function (k) { if (e.montos[k]) montos[k] = e.montos[k]; });
+        return { persona: p, montos: montos };
+      }) };
+    });
+    var anio = info.meses.length ? info.meses[0].anio : null;
+    return { anio: anio, datos: { parametros: parametros, conceptos: conceptos, globales: info.globales, hijos: hijos, meses: meses }, avisos: info.avisos };
+  }
+
+  /** Lo que devuelve cl.libro(anio, tipo) → la misma forma que leerLibro, para calcularMes y el tablero. */
+  function desdeTablas(bd) {
+    var info = { meses: [], parametros: {}, libro: Object.assign({}, PARAM_LIBRO), salariales: {}, aportes: {}, hijos: {}, globales: [], avisos: [] };
+    if (!bd) return info;
+    var anio = bd.libro ? Number(bd.libro.anio) : null;
+    Object.keys(bd.parametros || {}).forEach(function (k) {
+      var v = bd.parametros[k];
+      if (PARAM_MOTOR[k]) info.parametros[PARAM_MOTOR[k]] = num(v);
+      else if (k in PARAM_LIBRO) info.libro[k] = typeof PARAM_LIBRO[k] === 'number' ? num(v) : texto(v).toUpperCase();
+    });
+    (bd.conceptos || []).forEach(function (c) {
+      if (c.porcentaje != null) info.aportes[c.clave] = { valor: num(c.porcentaje), base: c.base || 'SALARIAL' };
+      else if (c.salarial != null) info.salariales[c.clave] = c.salarial ? 'SI' : 'NO';
+    });
+    (bd.hijos || []).forEach(function (h) {
+      var x = info.hijos[h.cedula] = info.hijos[h.cedula] || { utiles: 0, juguetes: 0, total: 0 };
+      x.total++; if (h.utiles) x.utiles++; if (h.juguete) x.juguetes++;
+    });
+    info.globales = (bd.globales || []).map(function (g) {
+      return { clave: g.clave, nombre: g.nombre || g.clave, empresa: g.empresa || 'GRUPO', nota: g.nota || '', montos: (g.montos || []).map(num) };
+    });
+    (bd.meses || []).forEach(function (m) {
+      var n = Number(m.numero);
+      info.meses.push({ nombre: MESES[n - 1].charAt(0) + MESES[n - 1].slice(1).toLowerCase(), numero: n, anio: anio || Number(String(m.corte).slice(0, 4)),
+        corte: String(m.corte).slice(0, 10), tasa: num(m.tasa), entradas: (m.entradas || []).map(function (e) {
+          var persona = {};
+          PERSONA.forEach(function (k) { persona[k] = texto(e.persona[k]); });
+          persona.sexo = /^F/i.test(persona.sexo) ? 'Femenino' : /^M/i.test(persona.sexo) ? 'Masculino' : persona.sexo;
+          persona.clave = persona.cedula;
+          var montos = {};
+          Object.keys(ENTRADAS).forEach(function (h) { var k = ENTRADAS[h]; if (PERSONA.indexOf(k) === -1) montos[k] = 0; });
+          Object.keys(e.montos || {}).forEach(function (k) { montos[k] = num(e.montos[k]); });
+          return { persona: persona, montos: montos };
+        }) });
+    });
+    info.meses.sort(function (a, b) { return a.anio - b.anio || a.numero - b.numero; });
+    return info;
+  }
+
+  var api = { MESES: MESES, ENTRADAS: ENTRADAS, leerLibro: leerLibro, conceptosDelLibro: conceptosDelLibro, montosDelMes: montosDelMes, calcularMes: calcularMes, simular: simular, aTablas: aTablas, desdeTablas: desdeTablas };
   if (enNode && module.exports) module.exports = api;
   else raiz.Libro = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

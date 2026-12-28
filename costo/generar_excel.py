@@ -57,7 +57,7 @@ CONCEPTOS = [
     ('bonificacionEspecialBs', 'Bonificación especial en Bs', 'NO'),
     ('complementoAlimentacion', 'Complemento alimentación', 'NO'), ('comisionesBs', 'Comisiones en Bs', 'SI'),
     ('comisionesUsd', 'Comisiones en $', 'NO'), ('ayudaVehiculo', 'Ayuda uso de vehículo', 'NO'),
-    ('jornadaEspecial', 'Jornada especial', 'SI'), ('bonificacionTrimestral', 'Bonificación trimestral', 'NO'),
+    ('jornadaEspecial', 'Jornada especial', 'NO'), ('bonificacionTrimestral', 'Bonificación trimestral', 'NO'),
     ('bonificacionAnual', 'Bonificación anual', 'SI'), ('estacionamiento', 'Estacionamiento', 'NO'),
 ]
 
@@ -434,8 +434,8 @@ GLOBALES_FIJOS = [
     ('formacion', 'Formación', {m: 150000 / 12 for m in range(1, 13)}, '$150.000 al año, repartido en 12 meses'),
     ('diaMadre', 'Día de la Madre', {5: 3500}, 'Mayo'),
     ('placasReconocimiento', 'Placas de reconocimiento', {10: 1500}, 'Octubre'),
-    ('inicioNavidad', 'Día inicio de la Navidad', {11: 4000}, 'Noviembre (confirmar mes)'),
-    ('fiestaInfantil', 'Fiesta infantil', {12: 3000}, 'Diciembre (confirmar mes)'),
+    ('inicioNavidad', 'Día inicio de la Navidad', {12: 4000}, 'Diciembre'),
+    ('fiestaInfantil', 'Fiesta infantil', {12: 3000}, 'Diciembre'),
     ('almuerzoNavideno', 'Almuerzo navideño', {12: 6000}, 'Diciembre'),
     ('almuerzoGerencial', 'Almuerzo gerencial', {12: 1500}, 'Diciembre'),
 ]
@@ -489,7 +489,7 @@ def montos_globales(emps, razon, falt, rnd=None):
         botas = [e for e in gente if re.search(BOTAS_CARGOS, norm(e.get('puesto'))) or 'SERVICIOS GENERALES' in norm(e.get('departamento'))
                  or (e_ == 'Austral' and 'LOGISTICA' in norm(e.get('departamento')))]
         filas.append(('examenMedico', 'Examen médico anual', e_, {m: PRECIO_EXAMEN * n / 12 for m in range(1, 13)}, '$%d × %d personas al año, repartido en 12 meses' % (PRECIO_EXAMEN, n)))
-        filas.append(('uniformes', 'Uniformes', e_, {1: PRECIO_UNIFORME * n}, '$%d × %d personas (enero; confirmar mes)' % (PRECIO_UNIFORME, n)))
+        filas.append(('uniformes', 'Uniformes', e_, {6: PRECIO_UNIFORME * n}, '$%d × %d personas (junio)' % (PRECIO_UNIFORME, n)))
         filas.append(('botasSeguridad', 'Botas de seguridad', e_, {1: PRECIO_BOTAS * len(botas)},
                       '$%d × %d personas: almacén, choferes, montacargas%s y servicios generales (enero; confirmar mes)' % (PRECIO_BOTAS, len(botas), ', logística de Guarenas' if e_ == 'Austral' else '')))
     for clave, nombre, meses, nota in GLOBALES_FIJOS:

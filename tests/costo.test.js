@@ -146,3 +146,31 @@ test('aporte con base fija en $ (Pensiones: 9 % de 240)', () => {
   const f = C.calcularColaborador(persona, { salario: 1000 }, cs, P);
   assert.equal(f.pensiones, 21.6);
 });
+
+test('libro desde la base (cl.libro) → misma forma que el Excel', () => {
+  const Libro = require('../costo/libro.js');
+  const bd = {
+    libro: { anio: 2027, tipo: 'presupuesto', nombre: 'Presupuesto 2027' },
+    parametros: { diasMes: '30', combo: '20', modoUtilidades: 'MES DE PAGO' },
+    conceptos: [{ clave: 'salario', salarial: true, porcentaje: null, base: null }, { clave: 'pensiones', salarial: null, porcentaje: 0.09, base: '240' }],
+    hijos: [{ cedula: 'V1', utiles: true, juguete: false }],
+    globales: [{ clave: 'formacion', nombre: 'Formación', empresa: 'GRUPO', nota: null, montos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }],
+    meses: [{ numero: 1, corte: '2027-01-31', tasa: 950, entradas: [{ persona: { cedula: 'V1', codigo: 'GP-0001', nombre: 'UNO', sexo: 'F', empresa: 'Prosein', fechaIngreso: '2020-01-01', fechaNacimiento: null }, montos: { salarioBs: 9500 } }] }],
+  };
+  const info = Libro.desdeTablas(bd);
+  assert.equal(info.meses.length, 1);
+  assert.equal(info.meses[0].nombre, 'Enero');
+  assert.equal(info.meses[0].anio, 2027);
+  const e = info.meses[0].entradas[0];
+  assert.equal(e.persona.sexo, 'Femenino');
+  assert.equal(e.persona.fechaNacimiento, '');
+  assert.equal(e.montos.salarioBs, 9500);
+  assert.equal(e.montos.cestaticket, 0);
+  assert.deepEqual(info.aportes.pensiones, { valor: 0.09, base: '240' });
+  assert.equal(info.salariales.salario, 'SI');
+  assert.equal(info.hijos.V1.utiles, 1);
+  assert.equal(info.globales[0].montos[11], 12);
+  const filas = Libro.calcularMes(info, info.meses[0]);
+  assert.equal(filas[0].salario, 10);
+  assert.equal(filas[0].pensiones, 21.6);
+});
