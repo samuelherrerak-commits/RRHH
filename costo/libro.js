@@ -36,7 +36,7 @@
     bvBase: 'bonoVacacionalBase', bvMax: 'bonoVacacionalMaximo', prestMes: 'diasPrestacionesMes', adicAnio: 'diasAdicionalesPorAnio',
     adicMax: 'diasAdicionalesMaximo', retroAnio: 'diasRetroactivoPorAnio',
   };
-  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11, modoUtilidades: 'MES DE PAGO', mesUtilidades: 11 };
+  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11, modoUtilidades: 'MES DE PAGO', mesUtilidades: 11, mesesBonoAnual: 0, mesBonoAnual: 12 };
 
   function num(v) { var n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
   function texto(v) { return v == null ? '' : String(v).trim(); }
@@ -55,7 +55,8 @@
       if (PARAM_MOTOR[k] && f[1] !== '' && f[1] != null) info.parametros[PARAM_MOTOR[k]] = num(f[1]);
       else if (k in PARAM_LIBRO && f[1] !== '' && f[1] != null) info.libro[k] = typeof PARAM_LIBRO[k] === 'number' ? num(f[1]) : texto(f[1]).toUpperCase();
       else if (Costo.CONCEPTOS.some(function (c) { return c.tipo === 'PORCENTAJE' && c.clave === k; }) && f[2] !== '' && f[2] != null) {
-        info.aportes[k] = { valor: num(f[2]), base: /REMUN/i.test(texto(f[3])) ? 'REMUNERACION' : 'SALARIAL' };
+        var bt = texto(f[3]);
+        info.aportes[k] = { valor: num(f[2]), base: /REMUN/i.test(bt) ? 'REMUNERACION' : (bt !== '' && isFinite(Number(bt.replace(',', '.'))) ? String(num(bt)) : 'SALARIAL') };
       }
     });
     (crudas.CONCEPTOS || []).forEach(function (f) {
@@ -69,6 +70,20 @@
       if (/^S/i.test(texto(h['Útiles (SI/NO)']))) x.utiles++;
       if (/^S/i.test(texto(h['Juguete (SI/NO)']))) x.juguetes++;
     });
+
+    // Montos globales del presupuesto: totales por concepto y empresa (GRUPO = todo el grupo), un monto por mes
+    info.globales = [];
+    var mg = crudas.MONTOS_GLOBALES || [];
+    var cabG = mg.findIndex(function (f) { return f && f.indexOf('Clave') !== -1 && f.indexOf('Empresa') !== -1; });
+    if (cabG !== -1) {
+      var h = mg[cabG], cMes = MESES.map(function (m) { return h.findIndex(function (x) { return normal(x) === m; }); });
+      for (var g = cabG + 1; g < mg.length; g++) {
+        var fg = mg[g] || [], cl = texto(fg[h.indexOf('Clave')]);
+        if (!cl || /^TOTAL/i.test(cl)) continue;
+        info.globales.push({ clave: cl, nombre: texto(fg[h.indexOf('Concepto')]) || cl, empresa: texto(fg[h.indexOf('Empresa')]) || 'GRUPO',
+          nota: texto(fg[h.indexOf('Nota')]), montos: cMes.map(function (j) { return j === -1 ? 0 : num(fg[j]); }) });
+      }
+    }
 
     (libro.nombresHojas || Object.keys(crudas)).forEach(function (nombre) {
       var n = MESES.indexOf(normal(nombre).split(/\s+/)[0]);
@@ -127,6 +142,8 @@
     var anual = function (monto, mesPago) { return lb.modoAnuales === 'PRORRATEO' ? monto / 12 : (mes.numero === mesPago ? monto : 0); };
     m.utilesEscolares = anual(h.utiles * lb.precioUtiles, lb.mesUtiles);
     m.juguetes = anual(h.juguetes * lb.precioJuguete, lb.mesJuguetes);
+    // Bonificación anual: N meses de salario en el mes de pago (si el libro lo define en PARAMETROS)
+    if (num(lb.mesesBonoAnual) > 0) m.bonificacionAnual = mes.numero === num(lb.mesBonoAnual) ? num(lb.mesesBonoAnual) * (m.salario || 0) : 0;
     return m;
   }
 

@@ -140,3 +140,9 @@ test('utilidades: completas en el mes de pago, proporcionales si entr√≥ en el a√
   const nuevo = C.calcularColaborador({ ...persona, fechaIngreso: '2027-07-01' }, {}, null, { ...base, fechaCorte: '2027-11-30' });
   assert.ok(Math.abs(nuevo.alicUtilidades - alic.alicUtilidades * 6) < 0.05);
 });
+
+test('aporte con base fija en $ (Pensiones: 9 % de 240)', () => {
+  const cs = C.normalizarConceptos([{ clave: 'pensiones', valor: 0.09, base: '240' }]);
+  const f = C.calcularColaborador(persona, { salario: 1000 }, cs, P);
+  assert.equal(f.pensiones, 21.6);
+});

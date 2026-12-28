@@ -39,12 +39,14 @@ PARAMETROS = [
     ('mesJuguetes', 11, 'Mes en que se compran los juguetes (noviembre)'),
     ('modoUtilidades', 'MES DE PAGO', 'Utilidades: MES DE PAGO (los 120 días completos en el mes de pago) o ALÍCUOTA (120 ÷ 12 cada mes)'),
     ('mesUtilidades', 11, 'Mes en que se pagan las utilidades (noviembre)'),
+    ('mesesBonoAnual', 2, 'Bonificación anual: meses de salario (para todo el personal)'),
+    ('mesBonoAnual', 12, 'Mes en que se paga la bonificación anual (diciembre)'),
 ]
 APORTES = [  # clave, nombre, porcentaje, base, nota
     ('ivss', 'IVSS', 0.12, 'SALARIAL', 'Porcentaje del manuscrito'),
     ('inces', 'INCES', 0.02, 'SALARIAL', ''),
     ('banavih', 'BANAVIH', 0.02, 'SALARIAL', ''),
-    ('pensiones', 'Ley de Pensiones', 0.09, 'REMUNERACION', 'La ley grava salario y bonificaciones'),
+    ('pensiones', 'Ley de Pensiones', 0.09, 240, '9 % sobre un monto fijo de $240 por persona (base en $)'),
     ('fona', 'FONA', 0.01, 'REMUNERACION', 'Por ley es sobre la utilidad de la empresa; aquí se reparte por nómina'),
     ('ciencia', 'Ley de Ciencia (LOCTI)', 0.005, 'REMUNERACION', 'Por ley es sobre los ingresos brutos; aquí se reparte por nómina'),
     ('deporte', 'Ley del Deporte', 0.01, 'REMUNERACION', 'Por ley es sobre la utilidad de la empresa; aquí se reparte por nómina'),
@@ -103,7 +105,7 @@ COLUMNAS = [
     ('jornadaBs', '', 'Jornada especial (Bs)', 'B', '#,##0.00', None),
     ('jornadaEspecial', '20', 'Jornada especial (en $)', 'F', 'M', 'IFERROR({jornadaBs}/TASA,0)'),
     ('bonificacionTrimestral', '21', 'Bonificación trimestral', 'V', 'M', None),
-    ('bonificacionAnual', '53', 'Bonificación anual', 'V', 'M', None),
+    ('bonificacionAnual', '53', 'Bonificación anual', 'F', 'M', 'IF(MONTH(CORTE)=P_mesBonoAnual,P_mesesBonoAnual*{salario},0)'),
     # base salarial
     ('salarial', '', 'Cobrado con impacto salarial', 'F', 'M', 'SALARIAL'),
     ('diasVacaciones', '', 'Días de vacaciones', 'F', '0', 'IF({meses}="",0,MIN(P_vacMax,P_vacBase+INT({meses}/12)))'),
@@ -425,6 +427,138 @@ def datos_prueba(emps, meses, args):
             'resumen': {'tienda': len(tienda), 'ventas': len(ventas), 'jornada': len(jornada), 'jefes': len(jefes)}}
 
 
+# ---------------------------------------------------------------- montos globales del presupuesto
+# Montos completos por concepto (no por persona). Empresa GRUPO = todo el grupo. (clave, concepto, {mes: monto}, nota)
+GLOBALES_FIJOS = [
+    ('examenesPreempleo', 'Exámenes de preempleo', {m: 300 for m in range(1, 13)}, '$300 al mes'),
+    ('formacion', 'Formación', {m: 150000 / 12 for m in range(1, 13)}, '$150.000 al año, repartido en 12 meses'),
+    ('diaMadre', 'Día de la Madre', {5: 3500}, 'Mayo'),
+    ('placasReconocimiento', 'Placas de reconocimiento', {10: 1500}, 'Octubre'),
+    ('inicioNavidad', 'Día inicio de la Navidad', {11: 4000}, 'Noviembre (confirmar mes)'),
+    ('fiestaInfantil', 'Fiesta infantil', {12: 3000}, 'Diciembre (confirmar mes)'),
+    ('almuerzoNavideno', 'Almuerzo navideño', {12: 6000}, 'Diciembre'),
+    ('almuerzoGerencial', 'Almuerzo gerencial', {12: 1500}, 'Diciembre'),
+]
+PRECIO_EXAMEN, PRECIO_UNIFORME, PRECIO_BOTAS = 60, 200, 120
+BOTAS_CARGOS = r'^(AYUDANTE DE ALMACEN|AYUDANTE PRINCIPAL|CHOFER|MONTACARGUISTA|JEFE DE ALMACEN)'
+TRIMESTRES = (3, 6, 9, 12)
+
+
+def leer_faltantes(ruta, emps, cruce):
+    """Archivo MONTOS_FALTANTES: jornadas especiales por empresa y mes, y bonificación trimestral por persona."""
+    wb = load_workbook(ruta, data_only=True)
+    out = {'jornada': {}, 'trimestral': {}, 'sin_cruce': []}
+    if 'JORNADA ESPECIAL' in wb.sheetnames:
+        ws = wb['JORNADA ESPECIAL']
+        filas = [[c.value for c in r] for r in ws.iter_rows()]
+        cab = next((f for f in filas if any(norm(v) == 'AUSTRAL' for v in f)), None)
+        if cab:
+            cols = {norm(v): j for j, v in enumerate(cab) if norm(v) in ('AUSTRAL', 'PROSEIN')}
+            for f in filas:
+                mes = next((MESES.index(norm(v)) + 1 for v in f if norm(v) in MESES), None)
+                if mes:
+                    for emp, j in cols.items():
+                        out['jornada'].setdefault(emp.capitalize(), {})[mes] = float(f[j] or 0)
+    if 'BONIFICACION TRIMESTRAL' in wb.sheetnames:
+        for r in wb['BONIFICACION TRIMESTRAL'].iter_rows(values_only=True):
+            nombre = next((v for v in r if isinstance(v, str) and v.strip()), None)
+            monto = next((v for v in r if isinstance(v, (int, float))), None)
+            if not nombre or monto is None:
+                continue
+            t = norm(nombre).split()
+            cand = [e for e in emps if all(x in norm(e['nombre']).split() for x in t)]
+            e = cand[0] if len(cand) == 1 else cruce.buscar(nombre)[0]
+            if e:
+                out['trimestral'][e['clave']] = float(monto)
+            else:
+                out['sin_cruce'].append(nombre)
+    return out
+
+
+def montos_globales(emps, razon, falt, rnd=None):
+    """Filas de la hoja MONTOS_GLOBALES. Con rnd (libro de prueba) los montos varían ±15 % y las jornadas van por persona."""
+    emp = lambda e: razon.get(e['empresaDetalle'], e['empresaDetalle'])
+    empresas = sorted({emp(e) for e in emps})
+    filas = []
+    if falt and rnd is None:
+        for e_, meses in sorted(falt['jornada'].items()):
+            filas.append(('jornadaEspecial', 'Jornada especial', e_, meses, 'Monto total del mes en $ (archivo de montos faltantes)'))
+    for e_ in empresas:
+        gente = [e for e in emps if emp(e) == e_]
+        n = len(gente)
+        botas = [e for e in gente if re.search(BOTAS_CARGOS, norm(e.get('puesto'))) or 'SERVICIOS GENERALES' in norm(e.get('departamento'))
+                 or (e_ == 'Austral' and 'LOGISTICA' in norm(e.get('departamento')))]
+        filas.append(('examenMedico', 'Examen médico anual', e_, {m: PRECIO_EXAMEN * n / 12 for m in range(1, 13)}, '$%d × %d personas al año, repartido en 12 meses' % (PRECIO_EXAMEN, n)))
+        filas.append(('uniformes', 'Uniformes', e_, {1: PRECIO_UNIFORME * n}, '$%d × %d personas (enero; confirmar mes)' % (PRECIO_UNIFORME, n)))
+        filas.append(('botasSeguridad', 'Botas de seguridad', e_, {1: PRECIO_BOTAS * len(botas)},
+                      '$%d × %d personas: almacén, choferes, montacargas%s y servicios generales (enero; confirmar mes)' % (PRECIO_BOTAS, len(botas), ', logística de Guarenas' if e_ == 'Austral' else '')))
+    for clave, nombre, meses, nota in GLOBALES_FIJOS:
+        filas.append((clave, nombre, 'GRUPO', meses, nota))
+    if rnd is not None:
+        filas = [(c, n, e, {m: round(v * rnd.uniform(0.85, 1.15), 2) for m, v in ms.items()}, 'Ficticio: ' + nota) for c, n, e, ms, nota in filas]
+    return filas
+
+
+def hoja_globales(ws, filas, prueba=False):
+    ws['A1'] = 'MONTOS GLOBALES · totales por concepto y empresa, no por persona' + ('   ·   DATOS FICTICIOS DE PRUEBA' if prueba else '')
+    ws['A1'].font = Font(bold=True, size=14)
+    ws['A2'] = ('Se suman al costo del mes de la empresa (GRUPO = todo el grupo; el tablero lo reparte entre las empresas según su número de personas). '
+                'Edita los montos de cada mes; para agregar un concepto, agrega una fila.')
+    ws['A2'].font = Font(italic=True, color='606060')
+    cab = ['Clave', 'Concepto', 'Empresa', 'Nota'] + MESES + ['TOTAL AÑO']
+    cabecera(ws, 3, cab, [FILL['D']] * 4 + [PatternFill('solid', fgColor='C65911')] * 12 + [FILL['D']])
+    for i, (clave, nombre, empresa, meses, nota) in enumerate(filas):
+        r = 4 + i
+        for j, v in enumerate([clave, nombre, empresa, nota], 1):
+            ws.cell(r, j, v)
+        for m in range(1, 13):
+            c = ws.cell(r, 4 + m, round(meses.get(m, 0), 2))
+            c.number_format = FORMATO_M
+            c.fill = PatternFill('solid', fgColor='FCE4D6')
+        c = ws.cell(r, 17, '=SUM(E%d:P%d)' % (r, r))
+        c.number_format, c.font = FORMATO_M, Font(bold=True)
+    tot = 4 + len(filas)
+    ws.cell(tot, 1, 'TOTAL').font = Font(bold=True)
+    for j in range(5, 18):
+        L = get_column_letter(j)
+        c = ws.cell(tot, j, '=SUM(%s4:%s%d)' % (L, L, tot - 1))
+        c.number_format, c.font = FORMATO_M, Font(bold=True)
+    dv = DataValidation(type='list', formula1='"GRUPO,Austral,Prosein"', showErrorMessage=False)
+    ws.add_data_validation(dv)
+    dv.add('C4:C%d' % (tot + 20))
+    for k, w in zip('ABCD', [22, 28, 10, 60]):
+        ws.column_dimensions[k].width = w
+    for j in range(5, 18):
+        ws.column_dimensions[get_column_letter(j)].width = 12
+    ws.freeze_panes = 'E4'
+    return tot
+
+
+def hoja_resumen(ws, meses, fila_total_globales):
+    ws['A1'] = 'RESUMEN DEL AÑO · costo de las personas + montos globales'
+    ws['A1'].font = Font(bold=True, size=14)
+    cabecera(ws, 3, ['Mes', 'Personas', 'Costo de las personas', 'Montos globales', 'Costo total del mes'])
+    L = get_column_letter([c[0] for c in COLUMNAS].index('costoTotal') + 1)
+    for i, m in enumerate(meses):
+        r = 4 + i
+        h = "'%s'" % MESES[m - 1]
+        ws.cell(r, 1, MESES[m - 1].capitalize())
+        ws.cell(r, 2, '=COUNTA(%s!B%d:B2000)' % (h, FILA0))
+        ws.cell(r, 3, '=SUM(%s!%s%d:%s2000)' % (h, L, FILA0, L))
+        ws.cell(r, 4, '=MONTOS_GLOBALES!%s%d' % (get_column_letter(4 + m), fila_total_globales) if fila_total_globales else 0)
+        ws.cell(r, 5, '=C%d+D%d' % (r, r))
+        for j in (3, 4, 5):
+            ws.cell(r, j).number_format = FORMATO_M
+    t = 4 + len(meses)
+    ws.cell(t, 1, 'TOTAL AÑO').font = Font(bold=True)
+    for j in (3, 4, 5):
+        L2 = get_column_letter(j)
+        c = ws.cell(t, j, '=SUM(%s4:%s%d)' % (L2, L2, t - 1))
+        c.number_format, c.font = FORMATO_M, Font(bold=True)
+    for k, w in zip('ABCDE', [14, 10, 22, 18, 20]):
+        ws.column_dimensions[k].width = w
+
+
 def construir(args):
     cac = json.load(open(args.cac))
     emps = [e for e in cac['empleados'] if e.get('estado') == 'Activo' and str(e.get('fueraNomina')) != 'true']
@@ -468,11 +602,40 @@ def construir(args):
     hoja_personal(wb.create_sheet('PERSONAL'), emps, razon)
     meses = rango_meses(args.meses) if args.meses else [args.mes]
     prueba = datos_prueba(emps, meses, args) if args.prueba is not None else None
+    falt = leer_faltantes(args.globales, emps, cruce) if args.globales else None
+    if falt and falt['sin_cruce']:
+        print('Bonificación trimestral sin cruce:', falt['sin_cruce'], file=sys.stderr)
+    extra_base = {}
+    if falt and prueba:   # el libro de prueba imita el presupuesto: trimestral solo a quien la cobra y jornadas cerca del total del mes
+        import random
+        rj = random.Random(args.prueba + 1)
+        emp_de = {e['clave']: razon.get(e['empresaDetalle'], e['empresaDetalle']) for e in emps}
+        for m, x in prueba['extra'].items():
+            for k in list(x):
+                x[k].pop('bonificacionTrimestral', None)
+            if m in TRIMESTRES:
+                for k, v in falt['trimestral'].items():
+                    x.setdefault(k, {})['bonificacionTrimestral'] = v
+            for empresa, meses_j in falt['jornada'].items():
+                quienes = [k for k in x if 'jornadaBs' in x[k] and emp_de.get(k) == empresa]
+                total = sum(x[k]['jornadaBs'] for k in quienes)
+                meta = meses_j.get(m, 0) * rj.uniform(0.9, 1.15) * prueba['tasas'][m]
+                for k in quienes:
+                    x[k]['jornadaBs'] = round(x[k]['jornadaBs'] * meta / total, 2) if total else 0
+    if falt and not prueba:   # bonificación trimestral por persona en marzo, junio, septiembre y diciembre
+        for m in TRIMESTRES:
+            extra_base[m] = {k: {'bonificacionTrimestral': v} for k, v in falt['trimestral'].items()}
     for m in meses:
         tasa = prueba['tasas'][m] if prueba else args.tasa
         lista = [e for e in emps if not prueba or e['clave'] not in prueba['fuera'].get(m, set())]
         hoja_mes(wb.create_sheet(MESES[m - 1]), lista, razon, benef, cesta, variables if m == meses[0] else {}, ayuda_por, becas, args, cuadro,
-                 mes=m, tasa=tasa, extra=prueba['extra'].get(m) if prueba else None)
+                 mes=m, tasa=tasa, extra=prueba['extra'].get(m) if prueba else extra_base.get(m))
+    fila_glob = None
+    if falt:
+        import random
+        filas_g = montos_globales(emps, razon, falt, random.Random(args.prueba) if prueba else None)
+        fila_glob = hoja_globales(wb.create_sheet('MONTOS_GLOBALES'), filas_g, prueba is not None)
+    hoja_resumen(wb.create_sheet('RESUMEN'), meses, fila_glob)
     hoja_hijos(wb.create_sheet('HIJOS'), hijos)
     hoja_ayuda(wb.create_sheet('AYUDA_ESCOLAR'), ayuda)
     for i, (clave, *_rest) in enumerate(PARAMETROS):
@@ -481,11 +644,12 @@ def construir(args):
     for j, (clave, *_rest) in enumerate(APORTES):
         wb.defined_names['P_' + clave] = DefinedName('P_' + clave, attr_text='PARAMETROS!$C$%d' % (fila0 + j))
         wb.defined_names['P_' + clave + '_base'] = DefinedName('P_' + clave + '_base', attr_text='PARAMETROS!$D$%d' % (fila0 + j))
-    orden = ['LEEME'] + [MESES[m - 1] for m in meses] + [n for n in wb.sheetnames if n != 'LEEME' and n not in [MESES[m - 1] for m in meses]]
+    primeras = ['LEEME', 'RESUMEN'] + (['MONTOS_GLOBALES'] if fila_glob else [])
+    orden = primeras + [MESES[m - 1] for m in meses] + [n for n in wb.sheetnames if n not in primeras and n not in [MESES[m - 1] for m in meses]]
     wb._sheets = [wb[n] for n in orden]
-    wb.active = 1
+    wb.active = len(primeras)
     wb.save(args.salida)
-    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas, 'cuadro': cuadro, 'prueba': prueba}
+    return {'hijos': hijos, 'ayuda': ayuda, 'emps': emps, 'becas': becas, 'cuadro': cuadro, 'prueba': prueba, 'faltantes': falt}
 
 
 def cabecera(ws, fila, valores, relleno=None):
@@ -557,10 +721,10 @@ def hoja_parametros(ws):
         for k, v in enumerate([clave, nombre, pct, base, nota], 1):
             ws.cell(r, k, v)
         ws.cell(r, 3).number_format = '0.0%'
-    dv2 = DataValidation(type='list', formula1='"SALARIAL,REMUNERACION"')
+    dv2 = DataValidation(type='list', formula1='"SALARIAL,REMUNERACION"', showErrorMessage=False)
     ws.add_data_validation(dv2)
     dv2.add('D%d:D%d' % (f0 + 2, f0 + 1 + len(APORTES)))
-    ws.cell(f0 + 2 + len(APORTES), 1, 'Base SALARIAL = lo cobrado con impacto salarial · REMUNERACION = remuneración total del empleado').font = Font(italic=True)
+    ws.cell(f0 + 2 + len(APORTES), 1, 'Base SALARIAL = lo cobrado con impacto salarial · REMUNERACION = remuneración total del empleado · un número = monto fijo en $ por persona').font = Font(italic=True)
     for k, w in zip('ABCDE', [18, 22, 12, 16, 80]):
         ws.column_dimensions[k].width = w
 
@@ -617,7 +781,7 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
             return '=' + '+'.join('%s%d' % (letra[k], r) for k in REMUNERACION)
         if plantilla.startswith('APORTE:'):
             a = plantilla[7:]
-            return '=IF(P_%s_base="SALARIAL",%s%d,%s%d)*P_%s' % (a, letra['salarial'], r, letra['remuneracionEmpleado'], r, a)
+            return '=IF(ISNUMBER(P_%s_base),P_%s_base,IF(P_%s_base="SALARIAL",%s%d,%s%d))*P_%s' % (a, a, a, letra['salarial'], r, letra['remuneracionEmpleado'], r, a)
         if plantilla.startswith('SUMA:'):   # suma los montos ($) entre dos columnas, sin las de cantidades
             a, b = plantilla[5:].split('..')
             claves = [c[0] for c in COLUMNAS]
@@ -744,6 +908,7 @@ if __name__ == '__main__':
     ap.add_argument('--meses', help='meses a generar, por ejemplo 1-12 (una hoja por mes)')
     ap.add_argument('--prueba', type=int, help='semilla: llena montos FICTICIOS para probar el tablero')
     ap.add_argument('--tasa', type=float, required=True)
+    ap.add_argument('--globales', help='archivo MONTOS_FALTANTES.xlsx: jornadas por empresa (montos globales) y bonificación trimestral por persona')
     ap.add_argument('--variables', help='opcional: mes AAAA-MM de las nóminas especiales para precargar comisiones y jornadas')
     ap.add_argument('--salida', required=True)
     ap.add_argument('--resumen', help='escribe un JSON con el cruce de nombres')

@@ -161,6 +161,7 @@
         if (MESES_POR_PERIODO[String(f.periodicidad || '').toUpperCase()]) x.periodicidad = String(f.periodicidad).toUpperCase();
         if (/^(TODOS|GERENTES|MUJERES|INDIVIDUAL)$/i.test(String(f.aplicaA || ''))) x.aplicaA = String(f.aplicaA).toUpperCase();
       } else if (/^(SALARIAL|REMUNERACION)$/i.test(String(f.base || ''))) x.base = String(f.base).toUpperCase();
+      else if (String(f.base || '') !== '' && isFinite(Number(f.base))) x.base = String(Number(f.base)); // monto fijo en $ (p. ej. Pensiones: 9 % de 240)
       if (f.valor !== '' && f.valor != null) x.valor = num(f.valor);
       return x;
     });
@@ -260,7 +261,8 @@
     var bases = { SALARIAL: salarioNormal, REMUNERACION: remuneracion }, leyes = 0, parafiscales = 0;
     cs.forEach(function (k) {
       if (k.tipo !== 'PORCENTAJE') return;
-      var v = (bases[k.base] || 0) * k.valor;
+      var fija = k.base !== '' && k.base != null && isFinite(Number(k.base));
+      var v = (fija ? Number(k.base) : (bases[k.base] || 0)) * k.valor;
       fila[k.clave] = r2(v);
       if (['ivss', 'inces', 'banavih'].indexOf(k.clave) !== -1) parafiscales += v; else leyes += v;
     });
