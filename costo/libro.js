@@ -16,7 +16,7 @@
   /* Encabezados de la hoja del mes que son datos que se cargan (lo demás es fórmula y se recalcula aquí). */
   var ENTRADAS = {
     'Código': 'codigo', 'C.I.': 'cedula', 'Nombre': 'nombre', 'Empresa': 'empresa', 'Localidad': 'localidad', 'Dirección': 'direccion',
-    'Gerencia': 'gerencia', 'Cargo': 'cargo', 'Nivel del cargo': 'nivel', 'Fecha de ingreso': 'fechaIngreso', 'Sexo': 'sexo',
+    'Gerencia': 'gerencia', 'Cargo': 'cargo', 'Nivel del cargo': 'nivel', 'Canal de comisiones': 'canalComisiones', 'Fecha de ingreso': 'fechaIngreso', 'Sexo': 'sexo',
     'Fecha de nacimiento': 'fechaNacimiento',
     'Salario (Bs)': 'salarioBs', 'Cestaticket': 'cestaticket', 'Bono especial': 'bonoEspecial', 'Bono especial en $': 'bonoEspecial', 'Bonificación especial (Bs)': 'bonificacionEspecialBsBs', 'Complemento alimentación': 'complementoAlimentacion',
     'Comisiones (Bs)': 'comisionesBsBs', 'Comisiones en $': 'comisionesUsd', 'Ayuda uso de vehículo': 'ayudaVehiculo', 'Jornada especial (Bs)': 'jornadaBs',
@@ -27,7 +27,7 @@
     'Día inicio de la Navidad': 'inicioNavidad', 'Almuerzo navideño': 'almuerzoNavideno', 'Almuerzo gerencial': 'almuerzoGerencial',
     'Póliza de salud': 'polizaSalud', 'Liquidación': 'liquidacion', 'Liquidación pagada': 'liquidacion', 'Complemento liquidación': 'complementoLiquidacion',
   };
-  var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento'];
+  var PERSONA = ['codigo', 'cedula', 'nombre', 'empresa', 'localidad', 'direccion', 'gerencia', 'cargo', 'nivel', 'fechaIngreso', 'sexo', 'fechaNacimiento', 'canalComisiones'];
   var EN_BS = { salarioBs: 'salario', comisionesBsBs: 'comisionesBs', jornadaBs: 'jornadaEspecial', bonificacionEspecialBsBs: 'bonificacionEspecialBs' };
 
   /* PARAMETROS del libro → parámetros del motor */
@@ -36,7 +36,7 @@
     bvBase: 'bonoVacacionalBase', bvMax: 'bonoVacacionalMaximo', prestMes: 'diasPrestacionesMes', adicAnio: 'diasAdicionalesPorAnio',
     adicMax: 'diasAdicionalesMaximo', retroAnio: 'diasRetroactivoPorAnio',
   };
-  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11, modoUtilidades: 'MES DE PAGO', mesUtilidades: 11, mesesBonoAnual: 0, mesBonoAnual: 12 };
+  var PARAM_LIBRO = { combo: 20, precioUtiles: 35, precioJuguete: 50, modoAnuales: 'MES DE PAGO', mesUtiles: 6, mesJuguetes: 11, modoUtilidades: 'MES DE PAGO', mesUtilidades: 11, mesesBonoAnual: 0, mesBonoAnual: 12, canalesComisionSalarial: 'TIENDA' };
 
   function num(v) { var n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
   function texto(v) { return v == null ? '' : String(v).trim(); }
@@ -175,7 +175,8 @@
   function simular(info, mes, esc) {
     var lbu = info.libro || PARAM_LIBRO;
     var p = Object.assign({}, info.parametros, { fechaCorte: mes.corte, tasa: mes.tasa,
-      utilidadesMesPago: normal(lbu.modoUtilidades) === 'ALICUOTA' ? 0 : num(lbu.mesUtilidades) });
+      utilidadesMesPago: normal(lbu.modoUtilidades) === 'ALICUOTA' ? 0 : num(lbu.mesUtilidades),
+      canalesComisionSalarial: lbu.canalesComisionSalarial == null ? 'TIENDA' : texto(lbu.canalesComisionSalarial) });
     var cBase = conceptosDelLibro(info), base = mes.entradas.map(function (e) {
       return completar(Costo.calcularColaborador(e.persona, montosDelMes(e, mes, info, mes.tasa), cBase, p), cBase);
     });

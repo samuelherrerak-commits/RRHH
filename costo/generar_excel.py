@@ -41,6 +41,7 @@ PARAMETROS = [
     ('mesUtilidades', 11, 'Mes en que se pagan las utilidades (noviembre)'),
     ('mesesBonoAnual', 2, 'Bonificación anual: meses de salario (para todo el personal)'),
     ('mesBonoAnual', 12, 'Mes en que se paga la bonificación anual (diciembre)'),
+    ('canalesComisionSalarial', 'TIENDA', 'Canales cuyas comisiones en Bs tienen impacto salarial (separados por coma). Las comisiones en $ nunca lo tienen'),
 ]
 APORTES = [  # clave, nombre, porcentaje, base, nota
     ('ivss', 'IVSS', 0.12, 'SALARIAL', 'Porcentaje del manuscrito'),
@@ -77,6 +78,7 @@ COLUMNAS = [
     ('gerencia', '4', 'Gerencia', 'D', '@', None),
     ('cargo', '8', 'Cargo', 'D', '@', None),
     ('nivel', '8b', 'Nivel del cargo', 'D', '@', None),
+    ('canalComisiones', '', 'Canal de comisiones', 'D', '@', None),
     # resumen
     ('costoTotal', '', 'COSTO TOTAL DEL MES', 'F', 'M', '{remuneracionEmpleado}+{totalAlicuotas}+{totalLeyes}+{totalBeneficios}'),
     ('remuneracionEmpleado', '30', 'Remuneración total empleado', 'F', 'M', 'REMUNERACION'),
@@ -669,7 +671,7 @@ def hoja_leeme(ws, args):
         '· Cada hoja de mes (ENERO, FEBRERO…) tiene una fila por colaborador. Arriba están la fecha de corte (último día del mes) y la tasa Bs/$ de ese mes.',
         '· Encabezado azul = dato del colaborador · naranja = monto que se carga · gris = fórmula (no se escribe encima).',
         '· La fila 6 dice, para cada concepto de pago, si es salarial (1) o no (0). Sale de la hoja CONCEPTOS: ahí se cambia el SI/NO.',
-        '· «Cobrado con impacto salarial» = suma de los conceptos del mes marcados SI.',
+        '· «Cobrado con impacto salarial» = suma de los conceptos del mes marcados SI. Las comisiones solo cuentan si el «Canal de comisiones» de la persona está en PARAMETROS (canalesComisionSalarial, hoy TIENDA).',
         '· Alícuotas: días que le corresponden según su fecha de ingreso ÷ 12 × lo cobrado con impacto salarial ÷ 30.',
         '  Vacaciones y bono vacacional: 15 días + 1 por año cumplido, hasta 30. Utilidades: 120 días × lo cobrado con impacto salarial ÷ 30, pagadas completas en noviembre (proporcionales para quien entró en el año); en PARAMETROS se puede cambiar a ALÍCUOTA (÷ 12 cada mes). El salario integral siempre usa la alícuota.',
         '· Salario integral = lo cobrado con impacto salarial + alícuota de bono vacacional + alícuota de utilidades.',
@@ -776,7 +778,10 @@ def hoja_mes(ws, emps, razon, benef, cesta, variables, ayuda_por, becas, args, c
 
     def formula(clave, plantilla, r):
         if plantilla == 'SALARIAL':
-            return '=SUMPRODUCT(%s,%s%d:%s%d)' % (flags, letra['salario'], r, letra[ultimo_pago], r)
+            canal = '%s%d' % (letra['canalComisiones'], r)
+            fuera = 'AND(TRIM(%s)<>"",ISERROR(SEARCH(","&UPPER(TRIM(%s))&",",","&UPPER(SUBSTITUTE(P_canalesComisionSalarial,", ",","))&",")))' % (canal, canal)
+            com = '%s%d*%s$%d+%s%d*%s$%d' % (letra['comisionesBs'], r, letra['comisionesBs'], FILA_FLAG, letra['comisionesUsd'], r, letra['comisionesUsd'], FILA_FLAG)
+            return '=SUMPRODUCT(%s,%s%d:%s%d)-IF(%s,%s,0)' % (flags, letra['salario'], r, letra[ultimo_pago], r, fuera, com)
         if plantilla == 'REMUNERACION':
             return '=' + '+'.join('%s%d' % (letra[k], r) for k in REMUNERACION)
         if plantilla.startswith('APORTE:'):

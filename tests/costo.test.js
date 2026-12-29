@@ -174,3 +174,16 @@ test('libro desde la base (cl.libro) → misma forma que el Excel', () => {
   assert.equal(filas[0].salario, 10);
   assert.equal(filas[0].pensiones, 21.6);
 });
+
+test('comisiones: solo son salariales las del canal tienda, y las de $ nunca', () => {
+  const montos = { salario: 300, comisionesBs: 200, comisionesUsd: 500 };
+  const tienda = C.calcularColaborador({ ...persona, canalComisiones: 'Tienda' }, montos, null, P);
+  assert.equal(tienda.salarioNormal, 500);             // salario + comisiones en Bs
+  const corp = C.calcularColaborador({ ...persona, canalComisiones: 'CORPORATIVO' }, montos, null, P);
+  assert.equal(corp.salarioNormal, 300);               // sus comisiones no tienen impacto salarial
+  assert.equal(corp.remuneracionEmpleado, 1000);       // pero sí se pagan
+  const sinCanal = C.calcularColaborador(persona, montos, null, P);
+  assert.equal(sinCanal.salarioNormal, 500);           // sin canal manda CONCEPTOS
+  const dos = C.calcularColaborador({ ...persona, canalComisiones: 'DISTRIBUIDORES' }, montos, null, { ...P, canalesComisionSalarial: 'TIENDA, DISTRIBUIDORES' });
+  assert.equal(dos.salarioNormal, 500);
+});

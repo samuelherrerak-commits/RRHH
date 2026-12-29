@@ -28,6 +28,7 @@
     diasAdicionalesPorAnio: 2, diasAdicionalesMaximo: 30,
     diasRetroactivoPorAnio: 30, // liquidación: 30 días por año o fracción mayor de 6 meses
     palabraGerente: 'gerente',  // cargos que contienen esta palabra reciben los conceptos «GERENTES»
+    canalesComisionSalarial: 'TIENDA', // canales cuyas comisiones salariales (SI en CONCEPTOS) sí entran al salario; vacío = todos
   };
 
   var DESCRIPCION_PARAMETROS = {
@@ -188,6 +189,15 @@
     return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
   }
 
+  /* Comisiones: solo son salariales para los canales de la lista (p. ej. TIENDA). Sin canal en la persona, manda CONCEPTOS. */
+  var COMISIONES = { comisionesBs: true, comisionesUsd: true };
+  function normCanal(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim(); }
+  function fueraDeCanal(persona, p) {
+    var canal = normCanal(persona.canalComisiones), lista = normCanal(p.canalesComisionSalarial);
+    if (!canal || !lista) return false;
+    return lista.split(/\s*,\s*/).indexOf(canal) === -1;
+  }
+
   function aplica(concepto, persona, p) {
     if (concepto.aplicaA === 'TODOS') return true;
     if (concepto.aplicaA === 'GERENTES') return String(persona.cargo || '').toLowerCase().indexOf(String(p.palabraGerente).toLowerCase()) !== -1;
@@ -229,7 +239,7 @@
       fila[k.clave] = r2(mensual);
       if (k.grupo === 'REMUNERACION') {
         remuneracion += mensual;
-        if (k.salarial === 'SI') salarioNormal += mensual;
+        if (k.salarial === 'SI' && !(COMISIONES[k.clave] && fueraDeCanal(persona, p))) salarioNormal += mensual;
       } else if (k.grupo === 'BENEFICIO') {
         beneficios += mensual;
         if (k.salarial === 'SI') salarioNormal += mensual;
